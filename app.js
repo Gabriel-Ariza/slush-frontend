@@ -1,292 +1,747 @@
-const tg = window.Telegram.WebApp;
-tg.expand();
+(() => {
+  "use strict";
 
-const formatMoneda = (num) => num.toLocaleString('es-CO');
+  // Contrato real de FastAPI (Fase 2). Rutas canónicas bajo /api/v1.
+  const CONFIG = Object.freeze({
+    apiBaseUrl: document.querySelector('meta[name="api-base-url"]')?.content?.replace(/\/$/, "") || "",
+    endpoints: Object.freeze({
+      authenticate: "/api/v1/auth/telegram",
+      bootstrap: "/api/v1/catalog/bootstrap",
+      orders: "/api/v1/orders"
+    }),
+    requestTimeoutMs: 15000,
+    maxQuantityPerLine: 30
+  });
 
-const catalogo = [
-    { id: "g12", nombre: "Granizado 12oz", precio: 12000 },
-    { id: "g14", nombre: "Granizado 14oz", precio: 14000 },
-    { id: "g16", nombre: "Granizado 16oz", precio: 15000 },
-    { id: "m20", nombre: "Mexicano Spicy", precio: 20000 },
-    { id: "a20", nombre: "Americano", precio: 20000 },
-    { id: "si", nombre: "Soda Italiana", precio: 10000 },
-    { id: "c3l", nombre: "Cava 3lt", precio: 100000 }
-];
+  const telegram = window.Telegram?.WebApp ?? null;
+  const money = new Intl.NumberFormat("es-CO", {
+    style: "currency", currency: "COP", maximumFractionDigits: 0
+  });
 
-const opcionesSabores = [
-    { id: "t1", nombre: "Mandarina", tipo: "Sin Licor", grad: "0%", bgClass: "bg-mandarina" },
-    { id: "t2", nombre: "Frutos Morados", tipo: "(Tequila, Vodka, Ron)", grad: "12%", bgClass: "bg-frutosMorados" },
-    { id: "t3", nombre: "Maracuyá", tipo: "Vodka", grad: "12%", bgClass: "bg-maracuya" }
-];
+  const state = {
+    token: null,
+    user: null,
+    branch: null,
+    products: [],
+    flavors: [],
+    addons: [],
+    cart: [],
+    category: "Todos",
+    query: "",
+    activeProduct: null,
+    editingLineId: null,
+    modalQuantity: 1,
+    valorDomicilio: 0,
+    submitting: false
+  };
 
-const extrasDisp = [
-    { id: "ex1", nombre: "Chamoy y Tajín", precio: 2000 },
-    { id: "ex2", nombre: "Dulce fresa y Nerds", precio: 2000 },
-    { id: "ex3", nombre: "2 shots Vodka", precio: 5000 },
-    { id: "ex4", nombre: "2 shots Ron Blanco", precio: 5000 },
-    { id: "ex5", nombre: "2 shots Smirnoff Tamarindo", precio: 5000 }
-];
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
-let carrito = [];
-let prodActual = null;
-let saborActual = null;
-let indexEdicion = null; // Controla si estamos creando o editando
+  const elements = {
+    authState: $("#auth-state"),
+    appContent: $("#app-content"),
+    staffChip: $("#staff-chip"),
+    staffName: $("#staff-name"),
+    branchLabel: $("#branch-label"),
+    serviceStatus: $("#service-status"),
+    connectionLabel: $("#connection-label"),
+    refreshButton: $("#refresh-button"),
+    menuCount: $("#menu-count"),
+    cartCount: $("#cart-count"),
+    productGrid: $("#product-grid"),
+    categoryList: $("#category-list"),
+    productSearch: $("#product-search"),
+    menuEmpty: $("#menu-empty"),
+    menuUpdated: $("#menu-updated"),
+    menuView: $("#menu-view"),
+    cartView: $("#cart-view"),
+    cartLines: $("#cart-lines"),
+    cartEmpty: $("#cart-empty"),
+    orderOptions: $("#order-options"),
+    orderSummary: $("#order-summary"),
+    summarySubtotal: $("#summary-subtotal"),
+    summaryTotal: $("#summary-total"),
+    deliveryToggle: $("#delivery-toggle"),
+    deliveryFields: $("#delivery-fields"),
+    deliveryAddress: $("#delivery-address"),
+    orderNote: $("#order-note"),
+    submitOrder: $("#submit-order"),
+    dialog: $("#product-dialog"),
+    dialogName: $("#dialog-product-name"),
+    dialogDescription: $("#dialog-product-description"),
+    flavorSection: $("#flavor-section"),
+    flavorOptions: $("#flavor-options"),
+    addonsSection: $("#addons-section"),
+    addonOptions: $("#addon-options"),
+    itemNote: $("#item-note"),
+    quantityValue: $("#quantity-value"),
+    dialogPrice: $("#dialog-price"),
+    saveProduct: $("#save-product"),
+    toastRegion: $("#toast-region")
+  };
 
-document.addEventListener("DOMContentLoaded", () => {
-    renderizarCatalogo();
-    tg.MainButton.onClick(enviarComanda);
-});
+  class ApiError extends Error {
+    constructor(message, status = 0, details = null) {
+      super(message);
+      this.name = "ApiError";
+      this.status = status;
+      this.details = details;
+    }
+  }
 
-function cambiarVista(idVista) {
-    document.querySelectorAll('.vista').forEach(v => v.classList.remove('activa'));
-    document.getElementById(idVista).classList.add('activa');
-    if(idVista === 'vista-carrito') renderizarCarrito();
-    actualizarBotonTelegram();
-}
+  class ApiClient {
+    constructor(baseUrl, tokenProvider) {
+      this.baseUrl = baseUrl;
+      this.tokenProvider = tokenProvider;
+    }
 
-function volverCatalogo() {
-    prodActual = null;
-    indexEdicion = null;
-    document.getElementById("btn-agregar-text").innerText = "Agregar a la orden";
-    cambiarVista('vista-catalogo');
-}
+    async request(path, options = {}) {
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), CONFIG.requestTimeoutMs);
+      const headers = new Headers(options.headers || {});
+      headers.set("Accept", "application/json");
+      if (options.body !== undefined) headers.set("Content-Type", "application/json");
 
-function formatearMiles(input) {
-    let valorStr = input.value.replace(/\D/g, '');
-    if (valorStr === '') { input.value = ''; return; }
-    let num = parseInt(valorStr, 10);
-    if (num > 10000) num = 10000;
-    input.value = num.toLocaleString('es-CO');
-}
+      const token = this.tokenProvider();
+      if (token) headers.set("Authorization", `Bearer ${token}`);
 
-function renderizarCatalogo() {
-    const grid = document.getElementById("grid-productos");
-    grid.innerHTML = "";
-    catalogo.forEach(prod => {
-        const div = document.createElement("div");
-        div.className = "card-producto";
-        div.innerHTML = `<div class="nombre">${prod.nombre}</div><div class="precio">$${formatMoneda(prod.precio)}</div>`;
-        div.onclick = () => inicializarConstructor(prod);
-        grid.appendChild(div);
+      try {
+        const response = await fetch(`${this.baseUrl}${path}`, {
+          ...options, headers, signal: controller.signal, credentials: "omit"
+        });
+        const contentType = response.headers.get("content-type") || "";
+        const body = contentType.includes("application/json")
+          ? await response.json()
+          : await response.text();
+
+        if (!response.ok) {
+          const message = typeof body === "object" && body
+            ? (body.detail || body.message || "No fue posible completar la solicitud.")
+            : "No fue posible completar la solicitud.";
+          throw new ApiError(String(message), response.status, body);
+        }
+        return body;
+      } catch (error) {
+        if (error.name === "AbortError") {
+          throw new ApiError("La solicitud tardó demasiado. Comprueba tu conexión e inténtalo de nuevo.");
+        }
+        if (error instanceof TypeError) {
+          throw new ApiError("No pudimos conectar con el servidor. Comprueba tu conexión.");
+        }
+        throw error;
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    }
+
+    authenticate(initData) {
+      return this.request(CONFIG.endpoints.authenticate, {
+        method: "POST",
+        body: JSON.stringify({ init_data: initData })
+      });
+    }
+
+    loadBootstrap() {
+      return this.request(CONFIG.endpoints.bootstrap, { method: "GET" });
+    }
+
+    createOrder(payload, idempotencyKey) {
+      return this.request(CONFIG.endpoints.orders, {
+        method: "POST",
+        headers: { "Idempotency-Key": idempotencyKey },
+        body: JSON.stringify(payload)
+      });
+    }
+  }
+
+  const api = new ApiClient(CONFIG.apiBaseUrl, () => state.token);
+
+  function showToast(message, type = "success") {
+    elements.toastRegion.replaceChildren();
+    const toast = document.createElement("div");
+    toast.className = `toast${type === "error" ? " is-error" : ""}`;
+    toast.textContent = message;
+    elements.toastRegion.append(toast);
+    window.setTimeout(() => toast.remove(), 3600);
+  }
+
+  function setServiceStatus(message, isError = false) {
+    elements.serviceStatus.textContent = message;
+    $(".service-indicator").classList.toggle("is-error", isError);
+    elements.connectionLabel.textContent = isError ? "Revisa tu conexión" : "Sesión protegida";
+  }
+
+  function showFatalState(title, message, retry = true) {
+    elements.authState.replaceChildren();
+    const heading = document.createElement("h2");
+    heading.textContent = title;
+    const paragraph = document.createElement("p");
+    paragraph.textContent = message;
+    elements.authState.append(heading, paragraph);
+    if (retry) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "button button-primary";
+      button.textContent = "Volver a intentar";
+      button.addEventListener("click", initialize);
+      elements.authState.append(button);
+    }
+    elements.authState.hidden = false;
+    elements.appContent.hidden = true;
+  }
+
+  function normalizeBootstrap(data) {
+    if (!data || typeof data !== "object") throw new ApiError("El servidor devolvió un menú inválido.");
+    const products = Array.isArray(data.productos) ? data.productos : [];
+    const flavors = Array.isArray(data.sabores_del_dia) ? data.sabores_del_dia : [];
+    const addons = Array.isArray(data.adicionales) ? data.adicionales : [];
+
+    return {
+      products: products.map((item) => ({
+        id: String(item.id),
+        name: String(item.nombre ?? item.name ?? "Producto"),
+        description: String(item.descripcion ?? item.description ?? ""),
+        price: Number(item.precio ?? item.price),
+        category: String(item.categoria ?? item.category ?? "General"),
+        available: item.disponible !== false && item.available !== false,
+        requiresFlavor: item.requiere_sabor !== false && item.requires_flavor !== false
+      })).filter(item => item.id && Number.isFinite(item.price) && item.price >= 0),
+      flavors: flavors.map((item) => ({
+        id: String(item.carga_tanque_dia_id ?? item.id),
+        name: String(item.nombre ?? item.name ?? "Sabor"),
+        description: String(item.descripcion ?? item.description ?? ""),
+        available: item.disponible !== false && item.available !== false
+      })).filter(item => item.id),
+      addons: addons.map((item) => ({
+        id: String(item.id),
+        name: String(item.nombre ?? item.name ?? "Adicional"),
+        price: Number(item.precio ?? item.price),
+        available: item.disponible !== false && item.available !== false
+      })).filter(item => item.id && Number.isFinite(item.price) && item.price >= 0)
+    };
+  }
+
+  function formatPrice(value) {
+    return money.format(Number(value) || 0);
+  }
+
+  function getSelectedFlavorId() {
+    return $('input[name="selected-flavor"]:checked', elements.flavorOptions)?.value ?? null;
+  }
+
+  function getSelectedAddonIds() {
+    return $$('input[name="selected-addon"]:checked', elements.addonOptions).map(input => input.value);
+  }
+
+  function calculateModalPrice() {
+    const product = state.activeProduct;
+    if (!product) return 0;
+    const addonsPrice = getSelectedAddonIds().reduce((sum, id) => {
+      const addon = state.addons.find(item => item.id === id);
+      return sum + (addon?.price || 0);
+    }, 0);
+    return (product.price + addonsPrice) * state.modalQuantity;
+  }
+
+  function renderCategories() {
+    const categories = ["Todos", ...new Set(state.products.map(item => item.category))];
+    elements.categoryList.replaceChildren();
+    categories.forEach(category => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = `category-chip${state.category === category ? " is-active" : ""}`;
+      button.textContent = category;
+      button.addEventListener("click", () => {
+        state.category = category;
+        renderCategories();
+        renderProducts();
+      });
+      elements.categoryList.append(button);
     });
-}
+  }
 
-function inicializarConstructor(producto) {
-    prodActual = producto;
-    saborActual = null;
-    indexEdicion = null;
-    
-    document.getElementById("titulo-producto").innerText = producto.nombre;
-    document.getElementById("precio-base-display").innerText = `$${formatMoneda(producto.precio)}`;
-    document.getElementById("notas-input").value = "";
-    document.getElementById("btn-agregar-text").innerText = "Agregar a la orden";
-    
-    renderizarSabores(opcionesSabores[0].id); // Por defecto selecciona el primero
-    renderizarAdicionales([]);
-    recalcularConstructor();
-    cambiarVista('vista-constructor');
-}
-
-function editarItem(index) {
-    indexEdicion = index;
-    const item = carrito[index];
-    prodActual = item.producto;
-    saborActual = item.sabor;
-
-    document.getElementById("titulo-producto").innerText = prodActual.nombre;
-    document.getElementById("precio-base-display").innerText = `$${formatMoneda(prodActual.precio)}`;
-    document.getElementById("notas-input").value = item.notas || "";
-    document.getElementById("btn-agregar-text").innerText = "Guardar Cambios";
-
-    renderizarSabores(saborActual.id);
-    const nombresAdicionalesGuardados = item.adicionales.map(a => a.nombre);
-    renderizarAdicionales(nombresAdicionalesGuardados);
-    recalcularConstructor();
-    cambiarVista('vista-constructor');
-}
-
-function renderizarSabores(idSeleccionado) {
-    const gridSabores = document.getElementById("grid-sabores");
-    gridSabores.innerHTML = "";
-    opcionesSabores.forEach(sabor => {
-        const div = document.createElement("div");
-        const isSelected = sabor.id === idSeleccionado;
-        div.className = `card-sabor ${sabor.bgClass} ${isSelected ? 'seleccionado' : ''}`;
-        if (isSelected) saborActual = sabor;
-        div.innerHTML = `
-            <span class="sabor-nombre">${sabor.nombre}</span>
-            <span class="sabor-tag">${sabor.tipo} ${sabor.grad}</span>
-        `;
-        div.onclick = () => {
-            document.querySelectorAll('.card-sabor').forEach(el => el.classList.remove('seleccionado'));
-            div.classList.add('seleccionado');
-            saborActual = sabor;
-        };
-        gridSabores.appendChild(div);
-    });
-}
-
-function renderizarAdicionales(adicionalesMarcadosArray) {
-    const listaAdds = document.getElementById("lista-adicionales");
-    listaAdds.innerHTML = "";
-    extrasDisp.forEach(ext => {
-        const checked = adicionalesMarcadosArray.includes(ext.nombre) ? 'checked' : '';
-        const div = document.createElement("div");
-        div.className = "check-item";
-        div.innerHTML = `
-            <label>
-                <input type="checkbox" class="add-checkbox" data-id="${ext.id}" data-nombre="${ext.nombre}" data-precio="${ext.precio}" onchange="recalcularConstructor()" ${checked}>
-                ${ext.nombre}
-            </label>
-            <span class="precio-add">+$${formatMoneda(ext.precio)}</span>
-        `;
-        listaAdds.appendChild(div);
-    });
-}
-
-function agregarNota(texto) {
-    const textarea = document.getElementById("notas-input");
-    const valorActual = textarea.value.trim();
-    textarea.value = valorActual ? `${valorActual}, ${texto}` : texto;
-}
-
-function recalcularConstructor() {
-    let subtotal = prodActual.precio;
-    document.querySelectorAll('.add-checkbox:checked').forEach(chk => {
-        subtotal += parseInt(chk.dataset.precio);
-    });
-    document.getElementById("subtotal-constructor").innerText = `$${formatMoneda(subtotal)}`;
-    return subtotal;
-}
-
-function guardarEnCarrito() {
-    if (!saborActual) return alert("Selecciona un sabor de la máquina.");
-
-    let adicionales = [];
-    document.querySelectorAll('.add-checkbox:checked').forEach(chk => {
-        adicionales.push({ nombre: chk.dataset.nombre, precio: parseInt(chk.dataset.precio) });
+  function renderProducts() {
+    const query = state.query.trim().toLocaleLowerCase("es");
+    const visible = state.products.filter(product => {
+      const matchesCategory = state.category === "Todos" || product.category === state.category;
+      const matchesQuery = `${product.name} ${product.description}`.toLocaleLowerCase("es").includes(query);
+      return matchesCategory && matchesQuery;
     });
 
-    const newItem = {
-        producto: prodActual,
-        sabor: saborActual,
-        adicionales: adicionales,
-        notas: document.getElementById("notas-input").value.trim(),
-        subtotal: recalcularConstructor()
+    elements.productGrid.replaceChildren();
+    visible.forEach(product => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "product-card";
+      button.disabled = !product.available;
+      const top = document.createElement("div");
+      top.className = "product-card-top";
+      const category = document.createElement("span");
+      category.className = "product-category";
+      category.textContent = product.category;
+      const symbol = document.createElement("span");
+      symbol.className = "product-symbol";
+      symbol.setAttribute("aria-hidden", "true");
+      symbol.textContent = product.name.trim().charAt(0).toUpperCase();
+      top.append(category, symbol);
+
+      const name = document.createElement("h3");
+      name.className = "product-name";
+      name.textContent = product.name;
+      const bottom = document.createElement("div");
+      bottom.className = "product-bottom";
+      const price = document.createElement("span");
+      price.className = "product-price";
+      price.textContent = product.available ? formatPrice(product.price) : "No disponible";
+      const add = document.createElement("span");
+      add.className = "product-add";
+      add.setAttribute("aria-hidden", "true");
+      add.textContent = "+";
+      bottom.append(price, add);
+      button.append(top, name, bottom);
+      button.addEventListener("click", () => openProductDialog(product));
+      elements.productGrid.append(button);
+    });
+
+    elements.menuEmpty.hidden = visible.length > 0;
+    elements.menuCount.textContent = String(state.products.filter(item => item.available).length);
+  }
+
+  function renderFlavors(selectedId = null) {
+    elements.flavorOptions.replaceChildren();
+    const available = state.flavors.filter(item => item.available);
+    if (!available.length) {
+      const message = document.createElement("p");
+      message.className = "field-hint";
+      message.textContent = "No hay sabores disponibles registrados para hoy.";
+      elements.flavorOptions.append(message);
+      return;
+    }
+    available.forEach(flavor => {
+      const label = document.createElement("label");
+      label.className = "choice-option";
+      const input = document.createElement("input");
+      input.type = "radio";
+      input.name = "selected-flavor";
+      input.value = flavor.id;
+      input.checked = selectedId === flavor.id;
+      input.addEventListener("change", updateModalPrice);
+      const copy = document.createElement("span");
+      copy.className = "choice-copy";
+      const name = document.createElement("strong");
+      name.textContent = flavor.name;
+      copy.append(name);
+      if (flavor.description) {
+        const description = document.createElement("small");
+        description.textContent = flavor.description;
+        copy.append(description);
+      }
+      label.append(input, copy);
+      elements.flavorOptions.append(label);
+    });
+  }
+
+  function renderAddons(selectedIds = []) {
+    elements.addonOptions.replaceChildren();
+    state.addons.filter(item => item.available).forEach(addon => {
+      const label = document.createElement("label");
+      label.className = "addon-option";
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.name = "selected-addon";
+      input.value = addon.id;
+      input.checked = selectedIds.includes(addon.id);
+      input.addEventListener("change", updateModalPrice);
+      const copy = document.createElement("span");
+      copy.className = "addon-copy";
+      const name = document.createElement("strong");
+      name.textContent = addon.name;
+      copy.append(name);
+      const price = document.createElement("span");
+      price.className = "addon-price";
+      price.textContent = `+ ${formatPrice(addon.price)}`;
+      label.append(input, copy, price);
+      elements.addonOptions.append(label);
+    });
+  }
+
+  function openProductDialog(product, line = null) {
+    state.activeProduct = product;
+    state.editingLineId = line?.lineId ?? null;
+    state.modalQuantity = line?.quantity ?? 1;
+
+    elements.dialogName.textContent = product.name;
+    elements.dialogDescription.textContent = product.description;
+    elements.itemNote.value = line?.note ?? "";
+    elements.quantityValue.textContent = String(state.modalQuantity);
+    elements.flavorSection.hidden = !product.requiresFlavor;
+    elements.addonsSection.hidden = state.addons.filter(item => item.available).length === 0;
+    renderFlavors(line?.flavorId ?? null);
+    renderAddons(line?.addonIds ?? []);
+    elements.saveProduct.textContent = line ? "Guardar cambios" : "Agregar a comanda";
+    updateModalPrice();
+    if (typeof elements.dialog.showModal === "function") elements.dialog.showModal();
+    else showToast("Tu navegador no permite abrir el configurador.", "error");
+  }
+
+  function updateModalPrice() {
+    elements.dialogPrice.textContent = formatPrice(calculateModalPrice());
+  }
+
+  function saveProductToCart() {
+    const product = state.activeProduct;
+    if (!product) return;
+    const flavorId = product.requiresFlavor ? getSelectedFlavorId() : null;
+    if (product.requiresFlavor && !flavorId) {
+      showToast("Selecciona un sabor disponible para continuar.", "error");
+      return;
+    }
+    if (product.requiresFlavor && !state.flavors.some(item => item.id === flavorId && item.available)) {
+      showToast("El sabor seleccionado ya no está disponible. Actualiza el menú.", "error");
+      return;
+    }
+
+    const addonIds = getSelectedAddonIds();
+    const line = {
+      lineId: state.editingLineId || createId(),
+      productId: product.id,
+      productName: product.name,
+      unitPrice: product.price,
+      quantity: state.modalQuantity,
+      flavorId,
+      flavorName: state.flavors.find(item => item.id === flavorId)?.name ?? null,
+      addonIds,
+      addons: addonIds.map(id => state.addons.find(item => item.id === id)).filter(Boolean),
+      note: elements.itemNote.value.trim()
     };
 
-    if (indexEdicion !== null) {
-        carrito[indexEdicion] = newItem; // Sobrescribe si estamos editando
-        indexEdicion = null;
-    } else {
-        carrito.push(newItem); // Agrega si es nuevo
-    }
+    const existingIndex = state.cart.findIndex(item => item.lineId === line.lineId);
+    if (existingIndex >= 0) state.cart[existingIndex] = line;
+    else state.cart.push(line);
 
-    actualizarBadge();
-    cambiarVista('vista-carrito'); // Al guardar va directo al carrito
-}
+    elements.dialog.close();
+    renderCart();
+    showToast(existingIndex >= 0 ? "Producto actualizado." : "Producto agregado a la comanda.");
+  }
 
-// CARRITO Y DOMICILIO
-function actualizarBadge() {
-    document.getElementById("cart-badge").innerText = carrito.length;
-}
+  function createId() {
+    return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  }
 
-function renderizarCarrito() {
-    const lista = document.getElementById("lista-carrito");
-    lista.innerHTML = "";
-    
-    carrito.forEach((item, index) => {
-        let adsHTML = item.adicionales.map(a => `➕ ${a.nombre} (+$${formatMoneda(a.precio)})`).join('<br>');
-        let notasHTML = item.notas ? `📝 <i>${item.notas}</i>` : '';
-        
-        lista.innerHTML += `
-            <div class="ticket-item" onclick="editarItem(${index})">
-                <div class="ticket-header">
-                    <span class="ticket-titulo">${item.producto.nombre} - ${item.sabor.nombre}</span>
-                    <span class="ticket-precio-base">$${formatMoneda(item.producto.precio)}</span>
-                </div>
-                <div class="ticket-detalles">
-                    ${adsHTML}<br>${notasHTML}
-                </div>
-                <div class="ticket-footer">
-                    <button class="btn-eliminar-clean" onclick="event.stopPropagation(); eliminarItem(${index})">🗑️</button>
-                    <span class="ticket-total">$${formatMoneda(item.subtotal)}</span>
-                </div>
-            </div>
-        `;
+  function lineTotal(line) {
+    const addons = line.addons.reduce((sum, addon) => sum + addon.price, 0);
+    return (line.unitPrice + addons) * line.quantity;
+  }
+
+  function cartSubtotal() {
+    return state.cart.reduce((sum, line) => sum + lineTotal(line), 0);
+  }
+
+  function cartTotal() {
+    const subtotal = cartSubtotal();
+    return subtotal + (elements.deliveryToggle.checked ? state.valorDomicilio : 0);
+  }
+
+  function updateSummaryTotals() {
+    elements.summarySubtotal.textContent = formatPrice(cartSubtotal());
+    // El servidor vuelve a validar el total; aquí solo se estima para el usuario.
+    elements.summaryTotal.textContent = formatPrice(cartTotal());
+  }
+
+  function renderCart() {
+    elements.cartLines.replaceChildren();
+    state.cart.forEach(line => {
+      const article = document.createElement("article");
+      article.className = "cart-line";
+      const main = document.createElement("div");
+      main.className = "cart-line-main";
+      const copy = document.createElement("div");
+      const title = document.createElement("h3");
+      title.textContent = `${line.quantity} × ${line.productName}`;
+      const meta = document.createElement("p");
+      meta.className = "cart-line-meta";
+      const detailParts = [];
+      if (line.flavorName) detailParts.push(`Sabor: ${line.flavorName}`);
+      if (line.addons.length) detailParts.push(`Adicionales: ${line.addons.map(item => item.name).join(", ")}`);
+      if (line.note) detailParts.push(`Nota: ${line.note}`);
+      meta.textContent = detailParts.join("\n") || "Sin modificaciones";
+      copy.append(title, meta);
+      const price = document.createElement("strong");
+      price.className = "cart-line-price";
+      price.textContent = formatPrice(lineTotal(line));
+      main.append(copy, price);
+
+      const actions = document.createElement("div");
+      actions.className = "cart-line-actions";
+      const quantity = document.createElement("div");
+      quantity.className = "quantity-control";
+      const minus = document.createElement("button");
+      minus.type = "button";
+      minus.textContent = "−";
+      minus.setAttribute("aria-label", `Disminuir ${line.productName}`);
+      minus.addEventListener("click", () => changeLineQuantity(line.lineId, -1));
+      const count = document.createElement("output");
+      count.textContent = String(line.quantity);
+      const plus = document.createElement("button");
+      plus.type = "button";
+      plus.textContent = "+";
+      plus.setAttribute("aria-label", `Aumentar ${line.productName}`);
+      plus.addEventListener("click", () => changeLineQuantity(line.lineId, 1));
+      quantity.append(minus, count, plus);
+      const actionButtons = document.createElement("div");
+      actionButtons.style.display = "flex";
+      actionButtons.style.gap = "14px";
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "remove-button";
+      edit.style.color = "var(--brand)";
+      edit.textContent = "Editar";
+      edit.addEventListener("click", () => {
+        const product = state.products.find(item => item.id === line.productId);
+        if (product) openProductDialog(product, line);
+      });
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "remove-button";
+      remove.textContent = "Eliminar";
+      remove.addEventListener("click", () => removeLine(line.lineId));
+      actionButtons.append(edit, remove);
+      actions.append(quantity, actionButtons);
+      article.append(main, actions);
+      elements.cartLines.append(article);
     });
-    actualizarTotal();
-}
 
-function eliminarItem(index) {
-    carrito.splice(index, 1);
-    actualizarBadge();
-    renderizarCarrito();
-    if(carrito.length === 0) volverCatalogo();
-}
+    const hasItems = state.cart.length > 0;
+    elements.cartEmpty.hidden = hasItems;
+    elements.orderOptions.hidden = !hasItems;
+    elements.orderSummary.hidden = !hasItems;
+    elements.cartCount.textContent = String(state.cart.reduce((sum, line) => sum + line.quantity, 0));
+    updateSummaryTotals();
+  }
 
-// LOGICA BLOQUEO DOMICILIO
-function toggleDomicilio() {
-    const contenedor = document.getElementById("input-domicilio-container");
-    if (document.getElementById("chk-domicilio").checked) {
-        contenedor.style.display = "block";
-        desbloquearDomicilio();
-    } else {
-        contenedor.style.display = "none";
-        document.getElementById("valor-domicilio").value = "";
-        actualizarTotal();
+  function changeLineQuantity(lineId, delta) {
+    const line = state.cart.find(item => item.lineId === lineId);
+    if (!line) return;
+    const next = line.quantity + delta;
+    if (next < 1) return;
+    if (next > CONFIG.maxQuantityPerLine) {
+      showToast(`El máximo por línea es ${CONFIG.maxQuantityPerLine}.`, "error");
+      return;
     }
-}
+    line.quantity = next;
+    renderCart();
+  }
 
-function fijarDomicilio() {
-    const input = document.getElementById("valor-domicilio");
-    if (!input.value) input.value = "0";
-    document.getElementById("grupo-domicilio").classList.add("locked");
-    input.setAttribute("readonly", true);
-    actualizarTotal();
-}
+  function removeLine(lineId) {
+    state.cart = state.cart.filter(item => item.lineId !== lineId);
+    renderCart();
+  }
 
-function desbloquearDomicilio() {
-    document.getElementById("grupo-domicilio").classList.remove("locked");
-    document.getElementById("valor-domicilio").removeAttribute("readonly");
-    document.getElementById("valor-domicilio").focus();
-}
+  function switchView(view) {
+    const isCart = view === "cart";
+    elements.menuView.hidden = isCart;
+    elements.cartView.hidden = !isCart;
+    $$("[data-view]").forEach(button => {
+      const active = button.dataset.view === view;
+      button.classList.toggle("is-active", active);
+      if (active) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+    });
+    if (isCart) renderCart();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
 
-function actualizarTotal() {
-    let sumaProductos = carrito.reduce((acc, item) => acc + item.subtotal, 0);
-    let valorDom = 0;
-    
-    if(document.getElementById("chk-domicilio").checked && document.getElementById("grupo-domicilio").classList.contains("locked")) {
-        let inputVal = document.getElementById("valor-domicilio").value.replace(/\./g, '');
-        valorDom = parseInt(inputVal) || 0;
+  function validateOrder() {
+    if (!state.cart.length) return "Agrega al menos un producto.";
+    if (state.cart.some(line => line.quantity < 1 || line.quantity > CONFIG.maxQuantityPerLine)) {
+      return "Hay una cantidad inválida en la comanda.";
     }
-
-    const totalFactura = sumaProductos + valorDom;
-    document.getElementById("total-comanda").innerText = `$${formatMoneda(totalFactura)}`;
-    
-    // Forzando los colores explícitos del Botón de Telegram
-    if (document.getElementById('vista-carrito').classList.contains('activa') && carrito.length > 0) {
-        tg.MainButton.text = `ENVIAR COMANDA - $${formatMoneda(totalFactura)}`;
-        tg.MainButton.color = "#2481cc";      // Azul principal
-        tg.MainButton.textColor = "#ffffff";  // Texto blanco
-        tg.MainButton.show();
-    } else {
-        tg.MainButton.hide();
+    if (state.deliveryToggle && elements.deliveryToggle.checked && !elements.deliveryAddress.value.trim()) {
+      return "Escribe la dirección de entrega.";
     }
-}
-
-function enviarComanda() {
-    let valorDom = 0;
-    if(document.getElementById("chk-domicilio").checked && document.getElementById("grupo-domicilio").classList.contains("locked")) {
-        valorDom = parseInt(document.getElementById("valor-domicilio").value.replace(/\./g, '')) || 0;
+    for (const line of state.cart) {
+      const product = state.products.find(item => item.id === line.productId);
+      if (!product || !product.available) return `El producto ${line.productName} ya no está disponible. Actualiza el menú.`;
+      if (product.requiresFlavor && !state.flavors.some(item => item.id === line.flavorId && item.available)) {
+        return `El sabor de ${line.productName} ya no está disponible.`;
+      }
+      if (line.addonIds.some(id => !state.addons.some(item => item.id === id && item.available))) {
+        return `Un adicional de ${line.productName} ya no está disponible.`;
+      }
     }
-    
-    const payload = {
-        carrito: carrito,
-        domicilio: valorDom,
-        total: carrito.reduce((acc, item) => acc + item.subtotal, 0) + valorDom
+    return null;
+  }
+
+  // Adaptador del contrato de comanda. Coincide EXACTAMENTE con el esquema
+  // Pydantic `CrearPedidoRequest` de la Fase 2. El servidor recalcula precios,
+  // valida el pago y deriva usuario_id/sede_id/canal; nunca confía en el
+  // navegador. El `pago` se declara en efectivo por el total estimado.
+  function buildOrderPayload() {
+    const esDomicilio = elements.deliveryToggle.checked;
+    return {
+      detalles: state.cart.map(line => ({
+        producto_id: Number(line.productId),
+        cantidad: line.quantity,
+        carga_tanque_dia_id: line.flavorId != null ? Number(line.flavorId) : null,
+        notas: line.note || null,
+        personalizaciones: line.addonIds.map(id => ({ personalizacion_id: Number(id) }))
+      })),
+      pagos: [{ metodo: "EFECTIVO", monto: cartTotal() }],
+      es_domicilio: esDomicilio,
+      direccion_entrega: esDomicilio ? elements.deliveryAddress.value.trim() : null,
+      observaciones: elements.orderNote.value.trim() || null
     };
+  }
 
-    tg.sendData(JSON.stringify(payload));
-    tg.close();
-}
+  async function submitOrder() {
+    if (state.submitting) return;
+    const validationError = validateOrder();
+    if (validationError) {
+      showToast(validationError, "error");
+      return;
+    }
+
+    state.submitting = true;
+    elements.submitOrder.disabled = true;
+    elements.submitOrder.querySelector("span").textContent = "Enviando…";
+
+    try {
+      const payload = buildOrderPayload();
+      const result = await api.createOrder(payload, createId());
+      const orderNumber = result?.numero_pedido ?? result?.id ?? result?.pedido_id;
+      state.cart = [];
+      elements.deliveryToggle.checked = false;
+      elements.deliveryAddress.value = "";
+      elements.orderNote.value = "";
+      elements.deliveryFields.hidden = true;
+      renderCart();
+      switchView("menu");
+      showToast(orderNumber ? `Comanda #${orderNumber} registrada correctamente.` : "Comanda registrada correctamente.");
+    } catch (error) {
+      showToast(error.message || "No fue posible registrar la comanda.", "error");
+    } finally {
+      state.submitting = false;
+      elements.submitOrder.disabled = false;
+      elements.submitOrder.querySelector("span").textContent = "Enviar comanda";
+    }
+  }
+
+  async function loadMenu() {
+    elements.refreshButton.disabled = true;
+    setServiceStatus("Actualizando");
+    try {
+      const data = await api.loadBootstrap();
+      const normalized = normalizeBootstrap(data);
+      state.products = normalized.products;
+      state.flavors = normalized.flavors;
+      state.addons = normalized.addons;
+      state.valorDomicilio = Number(data.valor_domicilio ?? 0) || 0;
+      state.branch = data.sede ?? data.branch ?? null;
+
+      const userName = data.usuario?.nombre ?? data.user?.name ?? state.user?.nombre ?? state.user?.name ?? "Mesero";
+      elements.staffName.textContent = userName;
+      elements.staffChip.hidden = false;
+      elements.branchLabel.textContent = state.branch?.nombre ?? state.branch?.name ?? "Sede autorizada";
+      elements.menuUpdated.textContent = data.fecha_servicio
+        ? `Disponibilidad del ${data.fecha_servicio}`
+        : "Disponibilidad actual";
+      elements.category = "Todos";
+      renderCategories();
+      renderProducts();
+      renderCart();
+      elements.authState.hidden = true;
+      elements.appContent.hidden = false;
+      setServiceStatus("Menú actualizado");
+    } finally {
+      elements.refreshButton.disabled = false;
+    }
+  }
+
+  async function initialize() {
+    elements.authState.hidden = false;
+    elements.appContent.hidden = true;
+    elements.authState.replaceChildren();
+    const loader = document.createElement("div");
+    loader.className = "loader";
+    const title = document.createElement("h2");
+    title.textContent = "Verificando acceso";
+    const copy = document.createElement("p");
+    copy.textContent = "Estamos validando tu sesión de Telegram y cargando el menú autorizado.";
+    elements.authState.append(loader, title, copy);
+    setServiceStatus("Conectando");
+
+    if (!telegram || !telegram.initData) {
+      showFatalState(
+        "Abre esta miniapp desde Telegram",
+        "No encontramos los datos firmados de Telegram. Abre la aplicación desde el botón oficial del bot para validar tu acceso.",
+        false
+      );
+      setServiceStatus("Sesión no disponible", true);
+      return;
+    }
+
+    try {
+      telegram.ready();
+      telegram.expand();
+      const auth = await api.authenticate(telegram.initData);
+      state.token = auth?.access_token ?? auth?.token ?? null;
+      state.user = auth?.usuario ?? auth?.user ?? null;
+      if (!state.token) throw new ApiError("El servidor no devolvió una sesión autorizada.");
+      await loadMenu();
+    } catch (error) {
+      showFatalState(
+        error.status === 401 || error.status === 403 ? "Acceso no autorizado" : "No pudimos cargar la comanda",
+        error.message || "Inténtalo nuevamente. Si el problema continúa, informa al administrador."
+      );
+      setServiceStatus("No disponible", true);
+    }
+  }
+
+  function bindEvents() {
+    $$("[data-view]").forEach(button => button.addEventListener("click", () => switchView(button.dataset.view)));
+    elements.productSearch.addEventListener("input", event => {
+      state.query = event.target.value;
+      renderProducts();
+    });
+    elements.refreshButton.addEventListener("click", async () => {
+      try {
+        await loadMenu();
+        showToast("Menú actualizado.");
+      } catch (error) {
+        showToast(error.message, "error");
+      }
+    });
+    $("#back-to-menu").addEventListener("click", () => switchView("menu"));
+    $("#empty-add-products").addEventListener("click", () => switchView("menu"));
+    $("#close-product-dialog").addEventListener("click", () => elements.dialog.close());
+    $("#save-product").addEventListener("click", saveProductToCart);
+    $("#quantity-minus").addEventListener("click", () => {
+      state.modalQuantity = Math.max(1, state.modalQuantity - 1);
+      elements.quantityValue.textContent = String(state.modalQuantity);
+      updateModalPrice();
+    });
+    $("#quantity-plus").addEventListener("click", () => {
+      state.modalQuantity = Math.min(CONFIG.maxQuantityPerLine, state.modalQuantity + 1);
+      elements.quantityValue.textContent = String(state.modalQuantity);
+      updateModalPrice();
+    });
+    elements.deliveryToggle.addEventListener("change", () => {
+      elements.deliveryFields.hidden = !elements.deliveryToggle.checked;
+      updateSummaryTotals();
+    });
+    elements.submitOrder.addEventListener("click", submitOrder);
+    document.addEventListener("keydown", event => {
+      if (event.key === "/" && !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) {
+        event.preventDefault();
+        elements.productSearch.focus();
+      }
+    });
+    elements.dialog.addEventListener("click", event => {
+      if (event.target === elements.dialog) elements.dialog.close();
+    });
+  }
+
+  bindEvents();
+  initialize();
+})();
