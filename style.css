@@ -131,6 +131,11 @@ textarea::placeholder, input::placeholder { color: #a3aca5; }
 .fee-chip:hover { border-color: var(--brand); color: var(--brand); }
 .payment-block { margin-top: 15px; padding-top: 14px; border-top: 1px solid var(--line); }
 .payment-block .choice-list { margin-top: 10px; }
+.method-select { flex: 0 0 auto; min-width: 104px; height: 46px; padding: 0 10px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); color: var(--ink); font-size: 12px; font-weight: 700; }
+.method-select:focus { border-color: var(--brand); outline: none; }
+.mixed-payment { display: grid; gap: 9px; margin-top: 12px; }
+.mixed-row { display: flex; align-items: center; gap: 9px; }
+.mixed-row .money-field { flex: 1; min-width: 0; }
 .summary-disclaimer { margin: 9px 0 15px; color: var(--muted); font-size: 10px; line-height: 1.5; }
 .button { min-height: 46px; display: inline-flex; align-items: center; justify-content: center; gap: 10px; padding: 0 17px; border: 0; border-radius: 12px; font-size: 12px; font-weight: 800; transition: background .15s, transform .15s; }
 .button:disabled { opacity: .55; cursor: wait; }

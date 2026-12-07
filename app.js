@@ -34,6 +34,8 @@
     activeProduct: null,
     editingLineId: null,
     modalQuantity: 1,
+    paymentMethod: "EFECTIVO",
+    paymentMethods: [],
     submitting: false
   };
 
@@ -73,6 +75,12 @@
     deliveryFeeQuick: $("#delivery-fee-quick"),
     orderNote: $("#order-note"),
     submitOrder: $("#submit-order"),
+    paymentOptions: $("#payment-options"),
+    paymentMixed: $("#payment-mixed"),
+    mixedMethodA: $("#mixed-method-a"),
+    mixedAmountA: $("#mixed-amount-a"),
+    mixedMethodB: $("#mixed-method-b"),
+    mixedAmountB: $("#mixed-amount-b"),
     dialog: $("#product-dialog"),
     dialogName: $("#dialog-product-name"),
     dialogDescription: $("#dialog-product-description"),
@@ -498,6 +506,133 @@
     elements.summaryDelivery.textContent = formatPrice(fee);
     // El servidor vuelve a validar el total; aquí solo se estima para el usuario.
     elements.summaryTotal.textContent = formatPrice(cartSubtotal() + fee);
+    // El pago mixto reparte el total: si este cambia, se reajusta el resto.
+    syncMixedAmounts();
+  }
+
+  // --------------------------------------------------------------------- //
+  // Método de pago: EFECTIVO | NEQUI | BOLD | BRE-B (+ pago mixto)
+  // Los valores son idénticos al CHECK de `pagos_pedido.metodo` en el esquema.
+  // --------------------------------------------------------------------- //
+  const PAYMENT_FALLBACK = ["EFECTIVO", "NEQUI", "BOLD", "BRE-B"];
+  const PAYMENT_LABELS = Object.freeze({
+    EFECTIVO: "Efectivo",
+    NEQUI: "Nequi",
+    BOLD: "Bold",
+    "BRE-B": "Bre-B"
+  });
+  const MIXED_METHOD = "MIXTO";
+
+  function paymentLabel(metodo) {
+    const key = String(metodo ?? "").toUpperCase();
+    return PAYMENT_LABELS[key] ?? key;
+  }
+
+  function availablePaymentMethods() {
+    const desdeServidor = Array.isArray(state.paymentMethods) ? state.paymentMethods : [];
+    return desdeServidor.length ? desdeServidor : PAYMENT_FALLBACK;
+  }
+
+  function toMoney(raw) {
+    const value = Number(raw);
+    if (!Number.isFinite(value)) return 0;
+    return Math.max(0, Math.round(value));
+  }
+
+  function buildPaymentOption(value, label, hint, checked, onSelect) {
+    const option = document.createElement("label");
+    option.className = "choice-option";
+    const input = document.createElement("input");
+    input.type = "radio";
+    input.name = "payment-method";
+    input.value = value;
+    input.checked = checked;
+    input.addEventListener("change", onSelect);
+    const copy = document.createElement("span");
+    copy.className = "choice-copy";
+    const strong = document.createElement("strong");
+    strong.textContent = label;
+    copy.append(strong);
+    if (hint) {
+      const small = document.createElement("small");
+      small.textContent = hint;
+      copy.append(small);
+    }
+    option.append(input, copy);
+    return option;
+  }
+
+  function renderPaymentMethods() {
+    const metodos = availablePaymentMethods();
+    elements.paymentOptions.replaceChildren();
+
+    metodos.forEach(metodo => {
+      elements.paymentOptions.append(
+        buildPaymentOption(metodo, paymentLabel(metodo), null, state.paymentMethod === metodo, () => {
+          state.paymentMethod = metodo;
+          updatePaymentMixedVisibility();
+          updateSummaryTotals();
+        })
+      );
+    });
+
+    elements.paymentOptions.append(
+      buildPaymentOption(
+        MIXED_METHOD,
+        "Pago mixto",
+        "Divide el total entre dos métodos.",
+        state.paymentMethod === MIXED_METHOD,
+        () => {
+          state.paymentMethod = MIXED_METHOD;
+          updatePaymentMixedVisibility();
+          updateSummaryTotals();
+        }
+      )
+    );
+
+    // Selectores del bloque mixto (mismos métodos que el CHECK del esquema).
+    [elements.mixedMethodA, elements.mixedMethodB].forEach((select, index) => {
+      select.replaceChildren();
+      metodos.forEach(metodo => {
+        const option = document.createElement("option");
+        option.value = metodo;
+        option.textContent = paymentLabel(metodo);
+        select.append(option);
+      });
+      select.value = metodos[Math.min(index, metodos.length - 1)];
+    });
+
+    updatePaymentMixedVisibility();
+  }
+
+  function updatePaymentMixedVisibility() {
+    const mixto = state.paymentMethod === MIXED_METHOD;
+    elements.paymentMixed.hidden = !mixto;
+    if (mixto) syncMixedAmounts();
+  }
+
+  // Reparte el total: el usuario fija el primer monto y el resto se completa.
+  function syncMixedAmounts(source) {
+    if (state.paymentMethod !== MIXED_METHOD) return;
+    const total = cartTotal();
+    const primero = source === "b"
+      ? Math.min(total, Math.max(0, total - toMoney(elements.mixedAmountB.value)))
+      : Math.min(toMoney(elements.mixedAmountA.value), total);
+    elements.mixedAmountA.value = String(primero);
+    elements.mixedAmountB.value = String(Math.max(0, total - primero));
+  }
+
+  function pagosActuales() {
+    const total = cartTotal();
+    if (state.paymentMethod !== MIXED_METHOD) {
+      return [{ metodo: state.paymentMethod, monto: total }];
+    }
+    const partes = [];
+    const a = toMoney(elements.mixedAmountA.value);
+    const b = toMoney(elements.mixedAmountB.value);
+    if (a > 0) partes.push({ metodo: elements.mixedMethodA.value, monto: a });
+    if (b > 0) partes.push({ metodo: elements.mixedMethodB.value, monto: b });
+    return partes;
   }
 
   function renderCart() {
@@ -625,6 +760,12 @@
         return `Un adicional de ${line.productName} ya no está disponible.`;
       }
     }
+    const pagos = pagosActuales();
+    if (!pagos.length) return "Selecciona un método de pago.";
+    const totalPagado = pagos.reduce((sum, pago) => sum + pago.monto, 0);
+    if (totalPagado !== cartTotal()) {
+      return "Los montos del pago mixto deben sumar el total de la comanda.";
+    }
     return null;
   }
 
@@ -634,7 +775,6 @@
   // navegador. El `pago` se declara en efectivo por el total estimado.
   function buildOrderPayload() {
     const esDomicilio = elements.deliveryToggle.checked;
-    const metodo = $('input[name="payment-method"]:checked')?.value ?? "EFECTIVO";
     return {
       detalles: state.cart.map(line => ({
         producto_id: Number(line.productId),
@@ -643,8 +783,8 @@
         notas: line.note || null,
         personalizaciones: line.addonIds.map(id => ({ personalizacion_id: Number(id) }))
       })),
-      // Pago confirmado en efectivo por el total final (con domicilio incluido).
-      pagos: [{ metodo, monto: cartTotal() }],
+      // Método(s) de pago confirmados por el total final (incluye domicilio).
+      pagos: pagosActuales(),
       es_domicilio: esDomicilio,
       direccion_entrega: esDomicilio ? elements.deliveryAddress.value.trim() : null,
       valor_domicilio: esDomicilio ? deliveryFee() : 0,
@@ -674,6 +814,9 @@
       elements.deliveryFee.value = String(CONFIG.defaultDeliveryFee);
       elements.orderNote.value = "";
       elements.deliveryFields.hidden = true;
+      // La comanda vuelve al método por defecto (Efectivo).
+      state.paymentMethod = "EFECTIVO";
+      renderPaymentMethods();
       renderCart();
       switchView("menu");
       showToast(orderNumber ? `Comanda #${orderNumber} registrada correctamente.` : "Comanda registrada correctamente.");
@@ -695,6 +838,7 @@
       state.products = normalized.products;
       state.flavors = normalized.flavors;
       state.addons = normalized.addons;
+      state.paymentMethods = Array.isArray(data.metodos_pago) ? data.metodos_pago : [];
       state.branch = data.sede ?? data.branch ?? null;
 
       const userName = data.usuario?.nombre ?? data.user?.name ?? state.user?.nombre ?? state.user?.name ?? "Mesero";
@@ -811,6 +955,12 @@
         updateSummaryTotals();
       });
     });
+    // Métodos de pago + reparto del pago mixto.
+    renderPaymentMethods();
+    if (elements.mixedAmountA) {
+      elements.mixedAmountA.addEventListener("input", () => syncMixedAmounts("a"));
+      elements.mixedAmountB.addEventListener("input", () => syncMixedAmounts("b"));
+    }
     elements.submitOrder.addEventListener("click", submitOrder);
     document.addEventListener("keydown", event => {
       if (event.key === "/" && !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) {

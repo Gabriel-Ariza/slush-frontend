@@ -147,14 +147,26 @@
                 <h3>Método de pago</h3>
                 <span class="optional">Confirmado</span>
               </div>
-              <div class="choice-list">
-                <label class="choice-option">
-                  <input type="radio" name="payment-method" value="EFECTIVO" checked>
-                  <span class="choice-copy">
-                    <strong>Efectivo</strong>
-                    <small>Se cobra en caja al entregar la comanda.</small>
-                  </span>
-                </label>
+              <div class="choice-list" id="payment-options"></div>
+
+              <div id="payment-mixed" class="mixed-payment" hidden>
+                <div class="mixed-row">
+                  <select id="mixed-method-a" class="method-select" aria-label="Primer método de pago"></select>
+                  <div class="money-field">
+                    <span class="money-prefix" aria-hidden="true">$</span>
+                    <input id="mixed-amount-a" type="number" inputmode="numeric" min="0" step="500"
+                           value="0" aria-label="Monto del primer método de pago">
+                  </div>
+                </div>
+                <div class="mixed-row">
+                  <select id="mixed-method-b" class="method-select" aria-label="Segundo método de pago"></select>
+                  <div class="money-field">
+                    <span class="money-prefix" aria-hidden="true">$</span>
+                    <input id="mixed-amount-b" type="number" inputmode="numeric" min="0" step="500"
+                           value="0" aria-label="Monto del segundo método de pago">
+                  </div>
+                </div>
+                <p class="field-hint">Ajusta el primer monto y el resto se calcula automáticamente.</p>
               </div>
             </div>
 
