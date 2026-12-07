@@ -11,7 +11,9 @@
       orders: "/api/v1/orders"
     }),
     requestTimeoutMs: 15000,
-    maxQuantityPerLine: 30
+    maxQuantityPerLine: 30,
+    defaultDeliveryFee: 2000,
+    maxDeliveryFee: 10000
   });
 
   const telegram = window.Telegram?.WebApp ?? null;
@@ -32,7 +34,6 @@
     activeProduct: null,
     editingLineId: null,
     modalQuantity: 1,
-    valorDomicilio: 0,
     submitting: false
   };
 
@@ -62,10 +63,14 @@
     orderOptions: $("#order-options"),
     orderSummary: $("#order-summary"),
     summarySubtotal: $("#summary-subtotal"),
+    summaryDeliveryRow: $("#summary-delivery-row"),
+    summaryDelivery: $("#summary-delivery"),
     summaryTotal: $("#summary-total"),
     deliveryToggle: $("#delivery-toggle"),
     deliveryFields: $("#delivery-fields"),
     deliveryAddress: $("#delivery-address"),
+    deliveryFee: $("#delivery-fee"),
+    deliveryFeeQuick: $("#delivery-fee-quick"),
     orderNote: $("#order-note"),
     submitOrder: $("#submit-order"),
     dialog: $("#product-dialog"),
@@ -195,6 +200,21 @@
     elements.appContent.hidden = true;
   }
 
+  // "Mezcla Maracuya (Bolsa 6L)" + ["Vodka"] -> "maracuya(vodka)"
+  // "Mezcla Ojo de Diablo (Bolsa 9L)" + ["Tequila","Vodka"] -> "ojo de diablo(tequila+vodka)"
+  function formatFlavorName(item) {
+    const raw = String(item.nombre ?? item.name ?? "Sabor").trim();
+    const base = raw
+      .replace(/^mezcla\s+/i, "")
+      .replace(/\s*\(bolsa\s*[^)]*\)\s*$/i, "")
+      .trim()
+      .toLocaleLowerCase("es");
+    const licores = (Array.isArray(item.licores) ? item.licores : [])
+      .map(licor => String(licor).trim().toLocaleLowerCase("es"))
+      .filter(Boolean);
+    return licores.length ? `${base}(${licores.join("+")})` : base;
+  }
+
   function normalizeBootstrap(data) {
     if (!data || typeof data !== "object") throw new ApiError("El servidor devolvió un menú inválido.");
     const products = Array.isArray(data.productos) ? data.productos : [];
@@ -213,7 +233,8 @@
       })).filter(item => item.id && Number.isFinite(item.price) && item.price >= 0),
       flavors: flavors.map((item) => ({
         id: String(item.carga_tanque_dia_id ?? item.id),
-        name: String(item.nombre ?? item.name ?? "Sabor"),
+        // Etiqueta directa: "maracuya(vodka)" en vez de "Mezcla Maracuya (Bolsa 6L)".
+        name: formatFlavorName(item),
         description: String(item.descripcion ?? item.description ?? ""),
         available: item.disponible !== false && item.available !== false
       })).filter(item => item.id),
@@ -383,8 +404,14 @@
     elements.itemNote.value = line?.note ?? "";
     elements.quantityValue.textContent = String(state.modalQuantity);
     elements.flavorSection.hidden = !product.requiresFlavor;
-    elements.addonsSection.hidden =
-      state.addons.filter(item => item.available && item.id !== product.id).length === 0;
+    // Los productos DIRECTO (p. ej. vapes) no admiten adicionales: se oculta la
+    // sección por completo. Para el resto se excluye el propio producto y se
+    // oculta si no quedan otras opciones disponibles.
+    const esDirecto = String(product.category ?? "").toUpperCase() === "DIRECTO";
+    const otrosAdicionales = state.addons.filter(
+      item => item.available && item.id !== product.id
+    );
+    elements.addonsSection.hidden = esDirecto || otrosAdicionales.length === 0;
     renderFlavors(line?.flavorId ?? null);
     renderAddons(line?.addonIds ?? []);
     elements.saveProduct.textContent = line ? "Guardar cambios" : "Agregar a comanda";
@@ -446,15 +473,31 @@
     return state.cart.reduce((sum, line) => sum + lineTotal(line), 0);
   }
 
+  // Valor del domicilio: manual, entre $0 y $10.000 (por defecto $2.000).
+  function clampDeliveryFee(raw) {
+    const value = Number(raw);
+    if (!Number.isFinite(value)) return CONFIG.defaultDeliveryFee;
+    return Math.min(CONFIG.maxDeliveryFee, Math.max(0, Math.round(value)));
+  }
+
+  function deliveryFee() {
+    return elements.deliveryFee
+      ? clampDeliveryFee(elements.deliveryFee.value)
+      : CONFIG.defaultDeliveryFee;
+  }
+
   function cartTotal() {
-    const subtotal = cartSubtotal();
-    return subtotal + (elements.deliveryToggle.checked ? state.valorDomicilio : 0);
+    return cartSubtotal() + (elements.deliveryToggle.checked ? deliveryFee() : 0);
   }
 
   function updateSummaryTotals() {
+    const esDomicilio = elements.deliveryToggle.checked;
+    const fee = esDomicilio ? deliveryFee() : 0;
     elements.summarySubtotal.textContent = formatPrice(cartSubtotal());
+    elements.summaryDeliveryRow.hidden = !esDomicilio;
+    elements.summaryDelivery.textContent = formatPrice(fee);
     // El servidor vuelve a validar el total; aquí solo se estima para el usuario.
-    elements.summaryTotal.textContent = formatPrice(cartTotal());
+    elements.summaryTotal.textContent = formatPrice(cartSubtotal() + fee);
   }
 
   function renderCart() {
@@ -565,8 +608,12 @@
     if (state.cart.some(line => line.quantity < 1 || line.quantity > CONFIG.maxQuantityPerLine)) {
       return "Hay una cantidad inválida en la comanda.";
     }
-    if (state.deliveryToggle && elements.deliveryToggle.checked && !elements.deliveryAddress.value.trim()) {
-      return "Escribe la dirección de entrega.";
+    if (elements.deliveryToggle.checked) {
+      if (!elements.deliveryAddress.value.trim()) return "Escribe la dirección de entrega.";
+      const fee = Number(elements.deliveryFee.value);
+      if (!Number.isFinite(fee) || fee < 0 || fee > CONFIG.maxDeliveryFee) {
+        return `El valor del domicilio debe estar entre $0 y ${formatPrice(CONFIG.maxDeliveryFee)}.`;
+      }
     }
     for (const line of state.cart) {
       const product = state.products.find(item => item.id === line.productId);
@@ -587,6 +634,7 @@
   // navegador. El `pago` se declara en efectivo por el total estimado.
   function buildOrderPayload() {
     const esDomicilio = elements.deliveryToggle.checked;
+    const metodo = $('input[name="payment-method"]:checked')?.value ?? "EFECTIVO";
     return {
       detalles: state.cart.map(line => ({
         producto_id: Number(line.productId),
@@ -595,9 +643,11 @@
         notas: line.note || null,
         personalizaciones: line.addonIds.map(id => ({ personalizacion_id: Number(id) }))
       })),
-      pagos: [{ metodo: "EFECTIVO", monto: cartTotal() }],
+      // Pago confirmado en efectivo por el total final (con domicilio incluido).
+      pagos: [{ metodo, monto: cartTotal() }],
       es_domicilio: esDomicilio,
       direccion_entrega: esDomicilio ? elements.deliveryAddress.value.trim() : null,
+      valor_domicilio: esDomicilio ? deliveryFee() : 0,
       observaciones: elements.orderNote.value.trim() || null
     };
   }
@@ -621,6 +671,7 @@
       state.cart = [];
       elements.deliveryToggle.checked = false;
       elements.deliveryAddress.value = "";
+      elements.deliveryFee.value = String(CONFIG.defaultDeliveryFee);
       elements.orderNote.value = "";
       elements.deliveryFields.hidden = true;
       renderCart();
@@ -644,7 +695,6 @@
       state.products = normalized.products;
       state.flavors = normalized.flavors;
       state.addons = normalized.addons;
-      state.valorDomicilio = Number(data.valor_domicilio ?? 0) || 0;
       state.branch = data.sede ?? data.branch ?? null;
 
       const userName = data.usuario?.nombre ?? data.user?.name ?? state.user?.nombre ?? state.user?.name ?? "Mesero";
@@ -737,6 +787,29 @@
     elements.deliveryToggle.addEventListener("change", () => {
       elements.deliveryFields.hidden = !elements.deliveryToggle.checked;
       updateSummaryTotals();
+    });
+    if (elements.deliveryFee) {
+      // Ajuste limpio en vivo: si escriben un valor fuera de rango o negativo,
+      // se corrige al instante dentro de 0..10000.
+      elements.deliveryFee.addEventListener("input", () => {
+        const raw = Number(elements.deliveryFee.value);
+        if (Number.isFinite(raw) && (raw < 0 || raw > CONFIG.maxDeliveryFee)) {
+          elements.deliveryFee.value = String(clampDeliveryFee(raw));
+        }
+        updateSummaryTotals();
+      });
+      const normalizarFee = () => {
+        elements.deliveryFee.value = String(deliveryFee());
+        updateSummaryTotals();
+      };
+      elements.deliveryFee.addEventListener("change", normalizarFee);
+      elements.deliveryFee.addEventListener("blur", normalizarFee);
+    }
+    $$(".fee-chip", elements.deliveryFeeQuick ?? document).forEach(chip => {
+      chip.addEventListener("click", () => {
+        elements.deliveryFee.value = String(clampDeliveryFee(chip.dataset.fee));
+        updateSummaryTotals();
+      });
     });
     elements.submitOrder.addEventListener("click", submitOrder);
     document.addEventListener("keydown", event => {

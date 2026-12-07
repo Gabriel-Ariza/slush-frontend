@@ -118,7 +118,20 @@
             <div id="delivery-fields" class="delivery-fields" hidden>
               <label for="delivery-address">Dirección de entrega <span class="required">*</span></label>
               <textarea id="delivery-address" rows="2" maxlength="240" placeholder="Dirección, barrio y referencias"></textarea>
-              <p class="field-hint">El valor del domicilio se calculará y confirmará según las reglas del negocio.</p>
+
+              <label class="field-label fee-label" for="delivery-fee">Valor del domicilio</label>
+              <div class="money-field">
+                <span class="money-prefix" aria-hidden="true">$</span>
+                <input id="delivery-fee" type="number" inputmode="numeric" min="0" max="10000" step="500"
+                       value="2000" aria-describedby="delivery-fee-hint">
+              </div>
+              <div class="fee-quick" id="delivery-fee-quick" role="group" aria-label="Valores rápidos de domicilio">
+                <button type="button" class="fee-chip" data-fee="0">$0</button>
+                <button type="button" class="fee-chip" data-fee="2000">$2.000</button>
+                <button type="button" class="fee-chip" data-fee="5000">$5.000</button>
+                <button type="button" class="fee-chip" data-fee="10000">$10.000</button>
+              </div>
+              <p class="field-hint" id="delivery-fee-hint">Ingrésalo manualmente entre $0 y $10.000 (por defecto $2.000).</p>
             </div>
             <label class="field-label" for="order-note">Observaciones generales <span class="optional">(opcional)</span></label>
             <textarea id="order-note" rows="2" maxlength="300" placeholder="Indicaciones para cocina o despacho…"></textarea>
@@ -126,7 +139,25 @@
 
           <aside id="order-summary" class="order-summary" hidden>
             <div class="summary-row"><span>Productos</span><strong id="summary-subtotal">$0</strong></div>
+            <div class="summary-row" id="summary-delivery-row" hidden><span>Domicilio</span><strong id="summary-delivery">$0</strong></div>
             <div class="summary-row summary-total"><span>Total estimado</span><strong id="summary-total">$0</strong></div>
+
+            <div class="payment-block">
+              <div class="form-section-heading">
+                <h3>Método de pago</h3>
+                <span class="optional">Confirmado</span>
+              </div>
+              <div class="choice-list">
+                <label class="choice-option">
+                  <input type="radio" name="payment-method" value="EFECTIVO" checked>
+                  <span class="choice-copy">
+                    <strong>Efectivo</strong>
+                    <small>Se cobra en caja al entregar la comanda.</small>
+                  </span>
+                </label>
+              </div>
+            </div>
+
             <p class="summary-disclaimer">El total definitivo será validado por el servidor al registrar la comanda.</p>
             <button class="button button-primary button-submit" id="submit-order" type="button">
               <span>Enviar comanda</span>

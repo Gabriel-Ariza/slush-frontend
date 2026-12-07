@@ -119,6 +119,18 @@ textarea::placeholder, input::placeholder { color: #a3aca5; }
 .summary-row strong { color: var(--ink); }
 .summary-total { align-items: center; margin: 0; padding-top: 13px; border-top: 1px solid var(--line); color: var(--ink); font-weight: 700; }
 .summary-total strong { color: var(--brand); font: 800 22px Manrope, sans-serif; }
+.money-field { display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 12px; border: 1px solid var(--line); border-radius: 11px; background: #fbfcfa; }
+.money-field:focus-within { border-color: var(--brand); }
+.money-prefix { color: var(--muted); font-size: 13px; font-weight: 800; }
+.money-field input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font-size: 14px; font-weight: 700; }
+.money-field input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+.money-field input::-webkit-outer-spin-button, .money-field input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.fee-label { margin-top: 14px; }
+.fee-quick { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 9px; }
+.fee-chip { padding: 6px 11px; border: 1px solid var(--line); border-radius: 30px; background: var(--surface); color: var(--muted); font-size: 11px; font-weight: 700; }
+.fee-chip:hover { border-color: var(--brand); color: var(--brand); }
+.payment-block { margin-top: 15px; padding-top: 14px; border-top: 1px solid var(--line); }
+.payment-block .choice-list { margin-top: 10px; }
 .summary-disclaimer { margin: 9px 0 15px; color: var(--muted); font-size: 10px; line-height: 1.5; }
 .button { min-height: 46px; display: inline-flex; align-items: center; justify-content: center; gap: 10px; padding: 0 17px; border: 0; border-radius: 12px; font-size: 12px; font-weight: 800; transition: background .15s, transform .15s; }
 .button:disabled { opacity: .55; cursor: wait; }
