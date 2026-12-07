@@ -100,9 +100,12 @@
     async request(path, options = {}) {
       const controller = new AbortController();
       const timeout = window.setTimeout(() => controller.abort(), CONFIG.requestTimeoutMs);
+
       const headers = new Headers(options.headers || {});
       headers.set("Accept", "application/json");
+      headers.set("ngrok-skip-browser-warning", "69420"); // <-- ESTA ES LA MAGIA
       if (options.body !== undefined) headers.set("Content-Type", "application/json");
+
 
       const token = this.tokenProvider();
       if (token) headers.set("Authorization", `Bearer ${token}`);
