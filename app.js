@@ -348,7 +348,10 @@
 
   function renderAddons(selectedIds = []) {
     elements.addonOptions.replaceChildren();
-    state.addons.filter(item => item.available).forEach(addon => {
+    // Se excluye el producto activo para evitar que un ADICIONAL se ofrezca a sí mismo.
+    state.addons
+      .filter(item => item.available && item.id !== state.activeProduct?.id)
+      .forEach(addon => {
       const label = document.createElement("label");
       label.className = "addon-option";
       const input = document.createElement("input");
@@ -380,7 +383,8 @@
     elements.itemNote.value = line?.note ?? "";
     elements.quantityValue.textContent = String(state.modalQuantity);
     elements.flavorSection.hidden = !product.requiresFlavor;
-    elements.addonsSection.hidden = state.addons.filter(item => item.available).length === 0;
+    elements.addonsSection.hidden =
+      state.addons.filter(item => item.available && item.id !== product.id).length === 0;
     renderFlavors(line?.flavorId ?? null);
     renderAddons(line?.addonIds ?? []);
     elements.saveProduct.textContent = line ? "Guardar cambios" : "Agregar a comanda";
