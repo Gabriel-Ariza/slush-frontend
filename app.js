@@ -16,6 +16,10 @@
     maxDeliveryFee: 10000
   });
 
+  // Orden de presentación de la carta: COMPUESTO -> DIRECTO -> ADICIONAL.
+  const ORDEN_CATEGORIAS = Object.freeze({ COMPUESTO: 0, DIRECTO: 1, ADICIONAL: 2 });
+  const DEFAULT_FLAVOR_COLOR = "#10B981";
+
   const telegram = window.Telegram?.WebApp ?? null;
   const money = new Intl.NumberFormat("es-CO", {
     style: "currency", currency: "COP", maximumFractionDigits: 0
@@ -223,6 +227,36 @@
     return licores.length ? `${base}(${licores.join("+")})` : base;
   }
 
+  // Peso de categoría para el orden estable de la carta (COMPUESTO -> DIRECTO -> ADICIONAL).
+  function categoriaPeso(categoria) {
+    const clave = String(categoria ?? "").toUpperCase();
+    return ORDEN_CATEGORIAS[clave] ?? 99;
+  }
+
+  // Color de sabor seguro (#RRGGBB) con respaldo de marca.
+  function normalizeColor(raw) {
+    const valor = String(raw ?? "").trim();
+    return /^#[0-9a-fA-F]{6}$/.test(valor) ? valor : DEFAULT_FLAVOR_COLOR;
+  }
+
+  // Entero opcional (null cuando el backend no envía disponibilidad).
+  function toOptionalInt(raw) {
+    if (raw === null || raw === undefined || raw === "") return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  // {carga_tanque_dia_id: ~N} con claves string (coinciden con el id de los sabores).
+  function normalizeDisponibilidadPorSabor(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const salida = {};
+    Object.entries(raw).forEach(([clave, valor]) => {
+      const n = Number(valor);
+      if (Number.isFinite(n)) salida[String(clave)] = n;
+    });
+    return salida;
+  }
+
   function normalizeBootstrap(data) {
     if (!data || typeof data !== "object") throw new ApiError("El servidor devolvió un menú inválido.");
     const products = Array.isArray(data.productos) ? data.productos : [];
@@ -237,14 +271,18 @@
         price: Number(item.precio ?? item.price),
         category: String(item.categoria ?? item.category ?? "General"),
         available: item.disponible !== false && item.available !== false,
-        requiresFlavor: item.requiere_sabor !== false && item.requires_flavor !== false
+        requiresFlavor: item.requiere_sabor !== false && item.requires_flavor !== false,
+        stockDisponible: toOptionalInt(item.stock_disponible),
+        disponibilidadAproximada: toOptionalInt(item.disponibilidad_aproximada),
+        disponibilidadPorSabor: normalizeDisponibilidadPorSabor(item.disponibilidad_por_sabor)
       })).filter(item => item.id && Number.isFinite(item.price) && item.price >= 0),
       flavors: flavors.map((item) => ({
         id: String(item.carga_tanque_dia_id ?? item.id),
         // Etiqueta directa: "maracuya(vodka)" en vez de "Mezcla Maracuya (Bolsa 6L)".
         name: formatFlavorName(item),
         description: String(item.descripcion ?? item.description ?? ""),
-        available: item.disponible !== false && item.available !== false
+        available: item.disponible !== false && item.available !== false,
+        colorHex: normalizeColor(item.color_hex)
       })).filter(item => item.id),
       addons: addons.map((item) => ({
         id: String(item.id),
@@ -278,7 +316,9 @@
   }
 
   function renderCategories() {
-    const categories = ["Todos", ...new Set(state.products.map(item => item.category))];
+    const categorias = [...new Set(state.products.map(item => item.category))]
+      .sort((a, b) => categoriaPeso(a) - categoriaPeso(b));
+    const categories = ["Todos", ...categorias];
     elements.categoryList.replaceChildren();
     categories.forEach(category => {
       const button = document.createElement("button");
@@ -294,30 +334,79 @@
     });
   }
 
+  // Badge semántico de disponibilidad (reemplaza la inicial del producto).
+  function buildAvailabilityBadge(product) {
+    const wrapper = document.createElement("span");
+    wrapper.className = "product-badge";
+    const categoria = String(product.category ?? "").toUpperCase();
+
+    if (categoria === "DIRECTO") {
+      const agotado = !Number.isFinite(product.stockDisponible) || product.stockDisponible <= 0;
+      wrapper.classList.add(agotado ? "is-empty" : "is-stock");
+      wrapper.textContent = agotado ? "Agotado" : String(product.stockDisponible);
+      return wrapper;
+    }
+
+    if (categoria === "COMPUESTO" && product.disponibilidadPorSabor) {
+      const entradas = Object.entries(product.disponibilidadPorSabor);
+      if (!entradas.length) {
+        wrapper.classList.add("is-empty");
+        wrapper.textContent = "Sin tanque";
+        return wrapper;
+      }
+      // Tira compacta de puntos de color + ~N por cada tanque activo.
+      wrapper.classList.add("is-strip");
+      entradas.forEach(([tanqueId, cantidad]) => {
+        const sabor = state.flavors.find(item => item.id === tanqueId);
+        const chip = document.createElement("span");
+        chip.className = "avail-chip";
+        const dot = document.createElement("i");
+        dot.className = "avail-dot";
+        dot.style.background = sabor?.colorHex || DEFAULT_FLAVOR_COLOR;
+        const label = document.createElement("b");
+        label.textContent = `~${cantidad}`;
+        chip.append(dot, label);
+        wrapper.append(chip);
+      });
+      return wrapper;
+    }
+
+    // ADICIONAL (o COMPUESTO sin tanque): aproximado global ~N.
+    if (Number.isFinite(product.disponibilidadAproximada)) {
+      wrapper.classList.add("is-stock");
+      wrapper.textContent = `~${product.disponibilidadAproximada}`;
+      return wrapper;
+    }
+
+    wrapper.hidden = true;
+    return wrapper;
+  }
+
   function renderProducts() {
     const query = state.query.trim().toLocaleLowerCase("es");
-    const visible = state.products.filter(product => {
-      const matchesCategory = state.category === "Todos" || product.category === state.category;
-      const matchesQuery = `${product.name} ${product.description}`.toLocaleLowerCase("es").includes(query);
-      return matchesCategory && matchesQuery;
-    });
+    const visible = state.products
+      .filter(product => {
+        const matchesCategory = state.category === "Todos" || product.category === state.category;
+        const matchesQuery = `${product.name} ${product.description}`.toLocaleLowerCase("es").includes(query);
+        return matchesCategory && matchesQuery;
+      })
+      // Orden estable por categoría: COMPUESTO -> DIRECTO -> ADICIONAL.
+      .sort((a, b) => categoriaPeso(a.category) - categoriaPeso(b.category));
 
     elements.productGrid.replaceChildren();
     visible.forEach(product => {
+      const esDirecto = String(product.category ?? "").toUpperCase() === "DIRECTO";
+      const agotado = esDirecto && (!Number.isFinite(product.stockDisponible) || product.stockDisponible <= 0);
       const button = document.createElement("button");
       button.type = "button";
       button.className = "product-card";
-      button.disabled = !product.available;
+      button.disabled = !product.available || agotado;
       const top = document.createElement("div");
       top.className = "product-card-top";
       const category = document.createElement("span");
       category.className = "product-category";
       category.textContent = product.category;
-      const symbol = document.createElement("span");
-      symbol.className = "product-symbol";
-      symbol.setAttribute("aria-hidden", "true");
-      symbol.textContent = product.name.trim().charAt(0).toUpperCase();
-      top.append(category, symbol);
+      top.append(category, buildAvailabilityBadge(product));
 
       const name = document.createElement("h3");
       name.className = "product-name";
@@ -326,7 +415,7 @@
       bottom.className = "product-bottom";
       const price = document.createElement("span");
       price.className = "product-price";
-      price.textContent = product.available ? formatPrice(product.price) : "No disponible";
+      price.textContent = (product.available && !agotado) ? formatPrice(product.price) : "No disponible";
       const add = document.createElement("span");
       add.className = "product-add";
       add.setAttribute("aria-hidden", "true");
@@ -341,7 +430,7 @@
     elements.menuCount.textContent = String(state.products.filter(item => item.available).length);
   }
 
-  function renderFlavors(selectedId = null) {
+  function renderFlavors(selectedId = null, product = null) {
     elements.flavorOptions.replaceChildren();
     const available = state.flavors.filter(item => item.available);
     if (!available.length) {
@@ -363,7 +452,14 @@
       const copy = document.createElement("span");
       copy.className = "choice-copy";
       const name = document.createElement("strong");
-      name.textContent = flavor.name;
+      name.className = "flavor-line";
+      const dot = document.createElement("i");
+      dot.className = "avail-dot";
+      dot.style.background = flavor.colorHex || DEFAULT_FLAVOR_COLOR;
+      // Punto de color + "sabor · ~N" según la receta del producto abierto.
+      const cantidad = product?.disponibilidadPorSabor?.[flavor.id];
+      const sufijo = Number.isFinite(cantidad) ? ` · ~${cantidad}` : "";
+      name.append(dot, document.createTextNode(` ${flavor.name}${sufijo}`));
       copy.append(name);
       if (flavor.description) {
         const description = document.createElement("small");
@@ -420,7 +516,7 @@
       item => item.available && item.id !== product.id
     );
     elements.addonsSection.hidden = esDirecto || otrosAdicionales.length === 0;
-    renderFlavors(line?.flavorId ?? null);
+    renderFlavors(line?.flavorId ?? null, product);
     renderAddons(line?.addonIds ?? []);
     elements.saveProduct.textContent = line ? "Guardar cambios" : "Agregar a comanda";
     updateModalPrice();
@@ -514,7 +610,7 @@
   // Método de pago: EFECTIVO | NEQUI | BOLD | BRE-B (+ pago mixto)
   // Los valores son idénticos al CHECK de `pagos_pedido.metodo` en el esquema.
   // --------------------------------------------------------------------- //
-  const PAYMENT_FALLBACK = ["EFECTIVO", "NEQUI", "BOLD", "BRE-B"];
+  const PAYMENT_FALLBACK = ["EFECTIVO", "NEQUI"];
   const PAYMENT_LABELS = Object.freeze({
     EFECTIVO: "Efectivo",
     NEQUI: "Nequi",
@@ -600,9 +696,22 @@
         select.append(option);
       });
       select.value = metodos[Math.min(index, metodos.length - 1)];
+      select.addEventListener("change", () => enforceDistinctMixedMethods(select));
     });
+    enforceDistinctMixedMethods(elements.mixedMethodB);
 
     updatePaymentMixedVisibility();
+  }
+
+  // Pago mixto blindado: nunca permitir el MISMO método en las dos filas.
+  function enforceDistinctMixedMethods(source) {
+    const a = elements.mixedMethodA;
+    const b = elements.mixedMethodB;
+    if (!a || !b || a.value !== b.value) return;
+    const metodos = availablePaymentMethods();
+    const otro = source === a ? b : a;
+    const alterno = metodos.find(metodo => metodo !== source.value);
+    if (alterno) otro.value = alterno;
   }
 
   function updatePaymentMixedVisibility() {
@@ -822,6 +931,10 @@
       showToast(orderNumber ? `Comanda #${orderNumber} registrada correctamente.` : "Comanda registrada correctamente.");
     } catch (error) {
       showToast(error.message || "No fue posible registrar la comanda.", "error");
+      // 409 (p. ej. DIRECTO sin stock): refresca el menú para reflejar el stock real.
+      if (error instanceof ApiError && error.status === 409) {
+        try { await loadMenu(); } catch (refrescoError) { /* recarga best-effort */ }
+      }
     } finally {
       state.submitting = false;
       elements.submitOrder.disabled = false;
@@ -838,7 +951,9 @@
       state.products = normalized.products;
       state.flavors = normalized.flavors;
       state.addons = normalized.addons;
-      state.paymentMethods = Array.isArray(data.metodos_pago) ? data.metodos_pago : [];
+      state.paymentMethods = Array.isArray(data.metodos_pago_activos)
+        ? data.metodos_pago_activos
+        : (Array.isArray(data.metodos_pago) ? data.metodos_pago : []);
       state.branch = data.sede ?? data.branch ?? null;
 
       const userName = data.usuario?.nombre ?? data.user?.name ?? state.user?.nombre ?? state.user?.name ?? "Mesero";
