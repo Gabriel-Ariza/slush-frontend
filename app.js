@@ -4,7 +4,7 @@
   // Contrato real de FastAPI (Fase 2). Rutas canónicas bajo /api/v1.
   const CONFIG = Object.freeze({
     //apiBaseUrl: document.querySelector('meta[name="api-base-url"]')?.content?.replace(/\/$/, "") || "",
-    apiBaseUrl: "https://unfelicitous-charita-nonbindingly.ngrok-free.dev",
+    apiBaseUrl: "https://3-224-148-13.sslip.io",
     endpoints: Object.freeze({
       authenticate: "/api/v1/auth/telegram",
       bootstrap: "/api/v1/catalog/bootstrap",
