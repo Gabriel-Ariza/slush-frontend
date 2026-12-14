@@ -76,8 +76,11 @@ h1 { margin-bottom: 5px; font-size: clamp(26px, 6vw, 34px); line-height: 1.15; }
 .product-card:disabled { opacity: .5; cursor: not-allowed; }
 .product-card-top { width: 100%; display: flex; align-items: start; justify-content: space-between; gap: 8px; }
 .product-category { color: var(--muted); font-size: 9px; font-weight: 800; letter-spacing: .8px; text-transform: uppercase; }
-/* Píldora discreta "Agotado" (solo DIRECTO sin stock, arriba a la derecha). */
-.product-flag { padding: 3px 9px; border-radius: 999px; background: #f6e3e1; color: var(--danger); font: 800 9px Manrope, sans-serif; text-transform: uppercase; letter-spacing: .5px; white-space: nowrap; }
+/* Píldora de stock: EXCLUSIVA de DIRECTO (arriba a la derecha). COMPUESTO/ADICIONAL sin badge. */
+.product-flag { padding: 3px 9px; border-radius: 999px; font: 700 10px Manrope, sans-serif; letter-spacing: .2px; white-space: nowrap; }
+.product-flag.is-ok { background: #DCFCE7; color: #15803D; }
+.product-flag.is-low { background: #FEF3C7; color: #B45309; }
+.product-flag.is-empty { background: #f6e3e1; color: var(--danger); }
 .product-name { margin: 13px 0 7px; font: 700 14px/1.35 Manrope, sans-serif; }
 .product-bottom { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .product-price { color: var(--brand); font-size: 13px; font-weight: 800; }

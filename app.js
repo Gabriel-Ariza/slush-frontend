@@ -13,7 +13,9 @@
     requestTimeoutMs: 15000,
     maxQuantityPerLine: 30,
     defaultDeliveryFee: 2000,
-    maxDeliveryFee: 10000
+    maxDeliveryFee: 10000,
+    // Cooldown anti-ráfaga para la recarga silenciosa del catálogo al volver el foco.
+    bootstrapCooldownMs: 15000
   });
 
   // Orden de presentación de la carta: COMPUESTO -> DIRECTO -> ADICIONAL.
@@ -94,6 +96,7 @@
     addonOptions: $("#addon-options"),
     itemNote: $("#item-note"),
     quantityValue: $("#quantity-value"),
+    quantityAvail: $("#quantity-avail"),
     saveProduct: $("#save-product"),
     toastRegion: $("#toast-region")
   };
@@ -176,6 +179,9 @@
   }
 
   const api = new ApiClient(CONFIG.apiBaseUrl, () => state.token);
+
+  // Timestamp del último bootstrap aplicado (para el cooldown de la recarga silenciosa).
+  let lastBootstrapAt = 0;
 
   function showToast(message, type = "success") {
     elements.toastRegion.replaceChildren();
@@ -335,6 +341,36 @@
     return (product.price + addonsPrice) * state.modalQuantity;
   }
 
+  // ¿La categoría del producto activo es DIRECTO / COMPUESTO?
+  function esProductoDirecto(product) {
+    return String(product?.category ?? "").toUpperCase() === "DIRECTO";
+  }
+
+  function esProductoCompuesto(product) {
+    return String(product?.category ?? "").toUpperCase() === "COMPUESTO";
+  }
+
+  // Cupo máximo de una línea para el producto activo. En DIRECTO nunca puede superar
+  // el stock disponible menos las unidades de ese mismo producto ya en el carrito
+  // (excluyendo la línea que se está editando, si aplica).
+  function maxDisponibleProducto(product) {
+    if (!esProductoDirecto(product)) return CONFIG.maxQuantityPerLine;
+    const stock = Number.isFinite(product?.stockDisponible) ? product.stockDisponible : 0;
+    const enCarrito = state.cart
+      .filter(line => line.productId === product.id && line.lineId !== state.editingLineId)
+      .reduce((sum, line) => sum + line.quantity, 0);
+    return Math.max(0, stock - enCarrito);
+  }
+
+  // Refleja en el modal cuánto queda del producto DIRECTO (o el texto genérico).
+  function updateModalAvailability() {
+    if (!elements.quantityAvail) return;
+    const product = state.activeProduct;
+    elements.quantityAvail.textContent = esProductoDirecto(product)
+      ? `${maxDisponibleProducto(product)} disp.`
+      : "Unidades de este producto";
+  }
+
   function renderCategories() {
     const categorias = [...new Set(state.products.map(item => item.category))]
       .sort((a, b) => categoriaPeso(a) - categoriaPeso(b));
@@ -371,23 +407,32 @@
     visible.forEach(product => {
       const esDirecto = String(product.category ?? "").toUpperCase() === "DIRECTO";
       // Tope de stock DIRECTO: sin unidades la tarjeta queda deshabilitada (no se puede sumar).
-      const agotado = esDirecto && (!Number.isFinite(product.stockDisponible) || product.stockDisponible <= 0);
+      const stockDirecto = Number.isFinite(product.stockDisponible) ? product.stockDisponible : 0;
+      const agotado = esDirecto && stockDirecto <= 0;
       const button = document.createElement("button");
       button.type = "button";
       button.className = "product-card";
       button.disabled = !product.available || agotado;
 
-      // Fila superior: etiqueta de categoría (izq.) + píldora discreta "Agotado" (der.).
+      // Fila superior: etiqueta de categoría (izq.) + píldora de stock (der.).
+      // La píldora es EXCLUSIVA de DIRECTO: COMPUESTO y ADICIONAL quedan limpias.
       const top = document.createElement("div");
       top.className = "product-card-top";
       const category = document.createElement("span");
       category.className = "product-category";
       category.textContent = product.category;
       top.append(category);
-      if (agotado) {
+      if (esDirecto) {
         const flag = document.createElement("span");
         flag.className = "product-flag";
-        flag.textContent = "Agotado";
+        if (agotado) {
+          flag.classList.add("is-empty");
+          flag.textContent = "Agotado";
+        } else {
+          // Verde suave con stock holgado (> 2); ámbar cuando queda poco (1–2).
+          flag.classList.add(stockDirecto > 2 ? "is-ok" : "is-low");
+          flag.textContent = `${stockDirecto} disp.`;
+        }
         top.append(flag);
       }
 
@@ -503,20 +548,23 @@
     state.activeProduct = product;
     state.editingLineId = line?.lineId ?? null;
     state.modalQuantity = line?.quantity ?? 1;
+    // El stock del DIRECTO limita la cantidad inicial (cupo = stock - ya en carrito).
+    if (esProductoDirecto(product)) {
+      const maxLinea = Math.min(CONFIG.maxQuantityPerLine, maxDisponibleProducto(product));
+      state.modalQuantity = Math.max(1, Math.min(state.modalQuantity, maxLinea));
+    }
 
     elements.dialogName.textContent = product.name;
     elements.dialogDescription.textContent = product.description;
     elements.itemNote.value = line?.note ?? "";
     elements.quantityValue.textContent = String(state.modalQuantity);
     elements.flavorSection.hidden = !product.requiresFlavor;
-    // Los productos DIRECTO (p. ej. vapes) no admiten adicionales: se oculta la
-    // sección por completo. Para el resto se excluye el propio producto y se
-    // oculta si no quedan otras opciones disponibles.
-    const esDirecto = String(product.category ?? "").toUpperCase() === "DIRECTO";
+    // La sección "Adicionales" del modal es EXCLUSIVA de COMPUESTO: nunca se muestra
+    // en DIRECTO ni en ADICIONAL. Se oculta además si no quedan otras opciones.
     const otrosAdicionales = state.addons.filter(
       item => item.available && item.id !== product.id
     );
-    elements.addonsSection.hidden = esDirecto || otrosAdicionales.length === 0;
+    elements.addonsSection.hidden = !esProductoCompuesto(product) || otrosAdicionales.length === 0;
     renderFlavors(line?.flavorId ?? null, product);
     renderAddons(line?.addonIds ?? []);
     // Etiqueta del botón del pie (el precio se concatena en updateModalPrice).
@@ -530,6 +578,7 @@
     // Botón del pie: "Etiqueta · $precio" (se actualiza al marcar adicionales o cantidad).
     const label = elements.saveProduct.dataset.label || "Agregar a comanda";
     elements.saveProduct.textContent = `${label} · ${formatPrice(calculateModalPrice())}`;
+    updateModalAvailability();
   }
 
   function saveProductToCart() {
@@ -866,12 +915,33 @@
     for (const line of state.cart) {
       const product = state.products.find(item => item.id === line.productId);
       if (!product || !product.available) return `El producto ${line.productName} ya no está disponible. Actualiza el menú.`;
-      if (product.requiresFlavor && !state.flavors.some(item => item.id === line.flavorId && item.available)) {
-        return `El sabor de ${line.productName} ya no está disponible.`;
+      // COMPUESTO: debe llevar un sabor activo seleccionado.
+      const requiereSabor = esProductoCompuesto(product) || product.requiresFlavor;
+      if (requiereSabor && (!line.flavorId || !state.flavors.some(item => item.id === line.flavorId && item.available))) {
+        return `Selecciona un sabor vigente para ${line.productName}.`;
       }
       if (line.addonIds.some(id => !state.addons.some(item => item.id === id && item.available))) {
         return `Un adicional de ${line.productName} ya no está disponible.`;
       }
+    }
+    // DIRECTO: el acumulado por producto no puede superar el stock disponible.
+    const consumoDirecto = new Map();
+    for (const line of state.cart) {
+      const product = state.products.find(item => item.id === line.productId);
+      if (esProductoDirecto(product)) {
+        consumoDirecto.set(product.id, (consumoDirecto.get(product.id) || 0) + line.quantity);
+      }
+    }
+    for (const [productId, total] of consumoDirecto) {
+      const product = state.products.find(item => item.id === productId);
+      const stock = Number.isFinite(product?.stockDisponible) ? product.stockDisponible : 0;
+      if (total > stock) {
+        return `Stock insuficiente de ${product.name}: hay ${stock} disp. y la comanda pide ${total}.`;
+      }
+    }
+    // Pago: método simple o mixto válido y sin métodos repetidos.
+    if (state.paymentMethod === MIXED_METHOD && elements.mixedMethodA.value === elements.mixedMethodB.value) {
+      return "El pago mixto no puede usar el mismo método dos veces.";
     }
     const pagos = pagosActuales();
     if (!pagos.length) return "Selecciona un método de pago.";
@@ -905,6 +975,17 @@
     };
   }
 
+  // Limpia el carrito y el formulario tras una comanda exitosa (vuelve a Efectivo).
+  function limpiarFormularioComanda() {
+    state.cart = [];
+    elements.deliveryToggle.checked = false;
+    elements.deliveryAddress.value = "";
+    elements.deliveryFee.value = String(CONFIG.defaultDeliveryFee);
+    elements.orderNote.value = "";
+    elements.deliveryFields.hidden = true;
+    state.paymentMethod = "EFECTIVO";
+  }
+
   async function submitOrder() {
     if (state.submitting) return;
     const validationError = validateOrder();
@@ -917,33 +998,58 @@
     elements.submitOrder.disabled = true;
     elements.submitOrder.querySelector("span").textContent = "Enviando…";
 
+    let sincronizarCatalogo = false;
     try {
       const payload = buildOrderPayload();
       const result = await api.createOrder(payload, createId());
       const orderNumber = result?.numero_pedido ?? result?.id ?? result?.pedido_id;
-      state.cart = [];
-      elements.deliveryToggle.checked = false;
-      elements.deliveryAddress.value = "";
-      elements.deliveryFee.value = String(CONFIG.defaultDeliveryFee);
-      elements.orderNote.value = "";
-      elements.deliveryFields.hidden = true;
-      // La comanda vuelve al método por defecto (Efectivo).
-      state.paymentMethod = "EFECTIVO";
+      limpiarFormularioComanda();
       renderPaymentMethods();
       renderCart();
       switchView("menu");
       showToast(orderNumber ? `Comanda #${orderNumber} registrada correctamente.` : "Comanda registrada correctamente.");
+      sincronizarCatalogo = true;
     } catch (error) {
       showToast(error.message || "No fue posible registrar la comanda.", "error");
       // 409 (p. ej. DIRECTO sin stock): refresca el menú para reflejar el stock real.
-      if (error instanceof ApiError && error.status === 409) {
-        try { await loadMenu(); } catch (refrescoError) { /* recarga best-effort */ }
-      }
+      if (error instanceof ApiError && error.status === 409) sincronizarCatalogo = true;
     } finally {
       state.submitting = false;
       elements.submitOrder.disabled = false;
       elements.submitOrder.querySelector("span").textContent = "Enviar comanda";
     }
+
+    // Sincronización automática: tras un 201 (o un 409 de concurrencia) se relanza el
+    // bootstrap para actualizar stock DIRECTO y unidades por sabor y re-renderizar la
+    // vista, sin cerrar la Mini App ni bloquear al usuario.
+    if (sincronizarCatalogo) await refrescarCatalogo({ forzar: true });
+  }
+
+  // Aplica un bootstrap ya recibido a la vista (sin red). Reutilizable por la carga
+  // inicial, el botón de refresco y la recarga silenciosa.
+  function applyBootstrap(data) {
+    const normalized = normalizeBootstrap(data);
+    state.products = normalized.products;
+    state.flavors = normalized.flavors;
+    state.addons = normalized.addons;
+    state.paymentMethods = Array.isArray(data.metodos_pago_activos)
+      ? data.metodos_pago_activos
+      : (Array.isArray(data.metodos_pago) ? data.metodos_pago : []);
+    state.branch = data.sede ?? data.branch ?? null;
+
+    const userName = data.usuario?.nombre ?? data.user?.name ?? state.user?.nombre ?? state.user?.name ?? "Mesero";
+    elements.staffName.textContent = userName;
+    elements.staffChip.hidden = false;
+    elements.branchLabel.textContent = state.branch?.nombre ?? state.branch?.name ?? "Sede autorizada";
+    elements.menuUpdated.textContent = data.fecha_servicio
+      ? `Disponibilidad del ${data.fecha_servicio}`
+      : "Disponibilidad actual";
+    renderCategories();
+    renderProducts();
+    renderCart();
+    elements.authState.hidden = true;
+    elements.appContent.hidden = false;
+    setServiceStatus("Menú actualizado");
   }
 
   async function loadMenu() {
@@ -951,31 +1057,21 @@
     setServiceStatus("Actualizando");
     try {
       const data = await api.loadBootstrap();
-      const normalized = normalizeBootstrap(data);
-      state.products = normalized.products;
-      state.flavors = normalized.flavors;
-      state.addons = normalized.addons;
-      state.paymentMethods = Array.isArray(data.metodos_pago_activos)
-        ? data.metodos_pago_activos
-        : (Array.isArray(data.metodos_pago) ? data.metodos_pago : []);
-      state.branch = data.sede ?? data.branch ?? null;
-
-      const userName = data.usuario?.nombre ?? data.user?.name ?? state.user?.nombre ?? state.user?.name ?? "Mesero";
-      elements.staffName.textContent = userName;
-      elements.staffChip.hidden = false;
-      elements.branchLabel.textContent = state.branch?.nombre ?? state.branch?.name ?? "Sede autorizada";
-      elements.menuUpdated.textContent = data.fecha_servicio
-        ? `Disponibilidad del ${data.fecha_servicio}`
-        : "Disponibilidad actual";
-      elements.category = "Todos";
-      renderCategories();
-      renderProducts();
-      renderCart();
-      elements.authState.hidden = true;
-      elements.appContent.hidden = false;
-      setServiceStatus("Menú actualizado");
+      applyBootstrap(data);
+      lastBootstrapAt = Date.now();
     } finally {
       elements.refreshButton.disabled = false;
+    }
+  }
+
+  // Recarga silenciosa del catálogo (sin toasts ni bloqueo). `forzar` ignora el
+  // cooldown, p. ej. justo después de enviar una comanda o recibir un 409.
+  async function refrescarCatalogo({ forzar = false } = {}) {
+    if (!forzar && Date.now() - lastBootstrapAt < CONFIG.bootstrapCooldownMs) return;
+    try {
+      await loadMenu();
+    } catch (error) {
+      // Best-effort: si falla, la vista conserva el último catálogo conocido.
     }
   }
 
@@ -1043,7 +1139,18 @@
       updateModalPrice();
     });
     $("#quantity-plus").addEventListener("click", () => {
-      state.modalQuantity = Math.min(CONFIG.maxQuantityPerLine, state.modalQuantity + 1);
+      const product = state.activeProduct;
+      // Cupo del DIRECTO: nunca superar stock_disponible menos lo ya en el carrito.
+      const maxLinea = Math.min(CONFIG.maxQuantityPerLine, maxDisponibleProducto(product));
+      if (state.modalQuantity >= maxLinea) {
+        showToast(
+          maxLinea <= 0
+            ? "No quedan unidades disponibles de este producto."
+            : `Solo quedan ${maxLinea} disp. de ${product?.name ?? "este producto"}.`
+        );
+        return;
+      }
+      state.modalQuantity = Math.min(maxLinea, state.modalQuantity + 1);
       elements.quantityValue.textContent = String(state.modalQuantity);
       updateModalPrice();
     });
@@ -1089,6 +1196,11 @@
     });
     elements.dialog.addEventListener("click", event => {
       if (event.target === elements.dialog) elements.dialog.close();
+    });
+    // Sincronización multi-celular: al volver el foco a la app, recarga el catálogo
+    // en silencio (con cooldown mínimo de 15 s para evitar llamadas repetidas).
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") refrescarCatalogo();
     });
   }
 
