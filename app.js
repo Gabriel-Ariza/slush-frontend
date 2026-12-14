@@ -1827,9 +1827,42 @@
   ]);
   const MERMA_MOTIVOS = Object.freeze({
     granizado: ["Pruebas", "Derrame", "Espuma / Calidad", "Otro"],
-    empaque: ["Dañado / Roto", "Pruebas", "Caído", "Otro"],
+    empaque: ["Dañado / Roto", "Pruebas", "Regalo", "Otro"],
     materia: ["Pruebas", "Derrame", "Calidad", "Otro"]
   });
+  // Etiqueta legible por subcategoría operativa (migración 013). Reemplaza textos
+  // repetitivos como "Empaque" / "Topping / materia prima" en las tarjetas.
+  const SUBCATEGORIA_LABELS = Object.freeze({
+    VASOS: "Vasos",
+    PITILLOS: "Pitillos",
+    ENVASES_SHOTS: "Jeringas y envases PET",
+    DOMOS: "Domos",
+    CAVAS: "Cavas",
+    DULCES_GRANIZADO: "Dulces",
+    LICORES_ADICIONALES: "Licor / Adicional",
+    ESCARCHADOS_SALSAS: "Escarchados y salsas"
+  });
+  const MERMA_MOTIVO_OTRO = "Otro";
+
+  // Etiqueta de subcategoría (o respaldo por tipo si el insumo no la trae).
+  function subcategoriaLabel(item) {
+    const clave = String(item?.subcategoria ?? "").trim().toUpperCase();
+    if (clave && SUBCATEGORIA_LABELS[clave]) return SUBCATEGORIA_LABELS[clave];
+    if (clave) return toTitleCase(clave.replace(/_/g, " ").toLowerCase());
+    return String(item?.tipo_insumo ?? "").toUpperCase() === "EMPAQUE"
+      ? "Empaque"
+      : "Materia prima";
+  }
+
+  // Semáforo de la píldora de stock frente a `stock_minimo` (siempre `stock_actual > 0`):
+  // verde holgado (> 1.25×), ámbar rozando el mínimo (±25 %) y rojo crítico (< 0.75×).
+  function stockTone(stockActual, stockMinimo) {
+    const stock = Number(stockActual) || 0;
+    const minimo = Number(stockMinimo) || 0;
+    if (minimo <= 0 || stock > minimo * 1.25) return "ok";
+    if (stock >= minimo * 0.75) return "low";
+    return "critical";
+  }
 
   function mermaTipoInsumo() {
     if (state.mermaTab === "empaque") return "EMPAQUE";
@@ -1944,12 +1977,15 @@
       name.textContent = item.nombre;
       const qty = document.createElement("span");
       const sinStock = Number(item.stock_actual) <= 0;
-      qty.className = `merma-qty${sinStock ? " is-nostock" : ""}`;
+      // Semáforo calibrado a `stock_minimo` (verde/ámbar/rojo). El backend ya filtra
+      // `stock_actual > 0`, así que el rojo sigue siendo mermable hasta agotarse.
+      const tone = stockTone(item.stock_actual, item.stock_minimo);
+      qty.className = `merma-qty is-${sinStock ? "nostock" : tone}`;
       qty.textContent = fmtCantidadInsumo(item.unidad_medida, item.stock_actual);
       top.append(name, qty);
       const sub = document.createElement("small");
       sub.className = "merma-sub";
-      sub.textContent = String(item.tipo_insumo).toUpperCase() === "EMPAQUE" ? "Empaque" : "Topping / materia prima";
+      sub.textContent = subcategoriaLabel(item);
       card.append(top, sub);
       card.addEventListener("click", () => openMermaSheet(state.mermaTab === "empaque" ? "empaque" : "materia", "insumo", item));
       cont.append(card);
@@ -1994,15 +2030,25 @@
 
     // 1) Cantidad a mermar: chips rápidos + campo manual (respeta la unidad).
     const esUnidad = kind === "insumo" && String(item.unidad_medida).toUpperCase() === "UNIDAD";
-    const cantidadChips = kind === "tanque" ? [50, 100, 200, 355]
+    // Stock disponible real (el backend ya excluye los insumos en `0`).
+    const disponible = kind === "insumo"
+      ? Math.floor(Number(item.stock_actual) || 0)
+      : Math.floor(Number(item.ml_esperados) || 0);
+    const disponibleTxt = kind === "tanque"
+      ? fmtVolumen(item.ml_esperados)
+      : fmtCantidadInsumo(item.unidad_medida, item.stock_actual);
+    // No se ofrece ni se permite mermar más de lo disponible.
+    let cantidadChips = kind === "tanque" ? [50, 100, 200, 355]
       : (esUnidad ? [1, 2, 5, 10] : [50, 100, 200, 500]);
+    cantidadChips = cantidadChips.filter(valor => valor <= disponible);
+    if (!cantidadChips.length) cantidadChips = [Math.max(1, disponible)];
     const unidadTxt = kind === "tanque" ? "ml"
       : (esUnidad ? "unid." : (String(item.unidad_medida).toUpperCase() === "GR" ? "g" : "ml"));
 
     let seleccion = cantidadChips[0];
     const chipLabel = document.createElement("p");
     chipLabel.className = "field-hint";
-    chipLabel.textContent = `Cantidad a mermar (${unidadTxt}):`;
+    chipLabel.textContent = `Cantidad a mermar (${unidadTxt}) · disponible ${disponibleTxt}:`;
     body.append(chipLabel);
 
     const chipsWrap = document.createElement("div");
@@ -2028,6 +2074,7 @@
     const manualInput = document.createElement("input");
     manualInput.type = "number";
     manualInput.min = "1";
+    manualInput.max = String(Math.max(1, disponible));
     manualInput.step = "1";
     manualInput.placeholder = `Otro valor (${unidadTxt})`;
     const manualUnit = document.createElement("span");
@@ -2039,13 +2086,23 @@
     manualField.append(manualInput, manualUnit);
     body.append(manualField);
 
-    // 2) Motivo: chips (uno seleccionado).
+    // 2) Motivo: chips (uno seleccionado) + campo libre cuando el chip es "Otro".
     const motivos = MERMA_MOTIVOS[tab] || MERMA_MOTIVOS.granizado;
     let motivo = motivos[0];
     const motivoLabel = document.createElement("p");
     motivoLabel.className = "field-hint";
     motivoLabel.textContent = "Motivo:";
     body.append(motivoLabel);
+
+    const otroField = document.createElement("div");
+    otroField.className = "money-field";
+    otroField.hidden = true;
+    const otroInput = document.createElement("input");
+    otroInput.type = "text";
+    otroInput.maxLength = 120;
+    otroInput.placeholder = "Ej: cortesía cliente, se regó al servir...";
+    otroField.append(otroInput);
+
     const motivoWrap = document.createElement("div");
     motivoWrap.className = "sheet-chips";
     const motivoButtons = [];
@@ -2057,11 +2114,15 @@
       chip.addEventListener("click", () => {
         motivo = texto;
         motivoButtons.forEach(b => b.classList.toggle("is-active", b === chip));
+        // El campo libre solo vive con "Otro": al cambiar de chip se oculta y limpia.
+        const esOtro = texto === MERMA_MOTIVO_OTRO;
+        otroField.hidden = !esOtro;
+        if (!esOtro) otroInput.value = "";
       });
       motivoButtons.push(chip);
       motivoWrap.append(chip);
     });
-    body.append(motivoWrap);
+    body.append(motivoWrap, otroField);
 
     // 3) Confirmar.
     const confirm = document.createElement("button");
@@ -2075,7 +2136,24 @@
         showToast("Indica una cantidad válida.", "error");
         return;
       }
-      submitMerma(kind, item, cantidad, motivo);
+      // No se puede mermar un insumo por encima de su stock (ni sin stock).
+      if (kind === "insumo") {
+        if (disponible <= 0) {
+          showToast("Sin stock disponible para mermar.", "error");
+          return;
+        }
+        if (cantidad > disponible) {
+          showToast(`Solo hay ${disponibleTxt} disponibles. No puedes mermar ${cantidad} ${unidadTxt}.`, "error");
+          return;
+        }
+      }
+      // Motivo: si "Otro" está activo y hay texto libre, se usa ese texto.
+      let motivoFinal = motivo;
+      if (motivo === MERMA_MOTIVO_OTRO) {
+        const libre = otroInput.value.trim();
+        motivoFinal = libre || MERMA_MOTIVO_OTRO;
+      }
+      submitMerma(kind, item, cantidad, motivoFinal);
     });
     body.append(confirm);
   }

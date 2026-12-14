@@ -308,6 +308,9 @@ textarea::placeholder, input::placeholder { color: #a3aca5; }
 .merma-name { font: 700 14px/1.3 Manrope, sans-serif; }
 .merma-sub { color: var(--muted); font-size: 10px; }
 .merma-qty { flex-shrink: 0; padding: 4px 10px; border-radius: 999px; font: 700 12px Manrope, sans-serif; white-space: nowrap; background-color: color-mix(in srgb, var(--flavor-color, var(--brand)) 14%, #FFFFFF); color: color-mix(in srgb, var(--flavor-color, var(--brand)) 72%, #111827); }
+.merma-qty.is-ok { background: #E8F5EC; color: #15803D; }
+.merma-qty.is-low { background: #FEF3C7; color: #B45309; }
+.merma-qty.is-critical { background: #FEE2E2; color: #B91C1C; }
 .merma-qty.is-nostock { background: #F1F3F0; color: var(--muted); }
 .merma-search { width: 100%; height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 11px; background: #fbfcfa; color: var(--ink); font-size: 13px; margin-bottom: 4px; }
 
