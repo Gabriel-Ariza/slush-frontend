@@ -76,7 +76,7 @@ h1 { margin-bottom: 5px; font-size: clamp(26px, 6vw, 34px); line-height: 1.15; }
 .product-card:disabled { opacity: .5; cursor: not-allowed; }
 .product-card-top { width: 100%; display: flex; align-items: start; justify-content: space-between; gap: 8px; }
 .product-category { color: var(--muted); font-size: 9px; font-weight: 800; letter-spacing: .8px; text-transform: uppercase; }
-/* Píldora de stock: EXCLUSIVA de DIRECTO (arriba a la derecha). COMPUESTO/ADICIONAL sin badge. */
+/* Píldora de stock (arriba a la derecha): DIRECTO ("Agotado" si 0) y ADICIONAL (informativa, NO deshabilita). */
 .product-flag { padding: 3px 9px; border-radius: 999px; font: 700 10px Manrope, sans-serif; letter-spacing: .2px; white-space: nowrap; }
 .product-flag.is-ok { background: #DCFCE7; color: #15803D; }
 .product-flag.is-low { background: #FEF3C7; color: #B45309; }

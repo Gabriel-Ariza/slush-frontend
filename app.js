@@ -405,7 +405,9 @@
 
     elements.productGrid.replaceChildren();
     visible.forEach(product => {
-      const esDirecto = String(product.category ?? "").toUpperCase() === "DIRECTO";
+      const categoria = String(product.category ?? "").toUpperCase();
+      const esDirecto = categoria === "DIRECTO";
+      const esAdicional = categoria === "ADICIONAL";
       // Tope de stock DIRECTO: sin unidades la tarjeta queda deshabilitada (no se puede sumar).
       const stockDirecto = Number.isFinite(product.stockDisponible) ? product.stockDisponible : 0;
       const agotado = esDirecto && stockDirecto <= 0;
@@ -415,7 +417,7 @@
       button.disabled = !product.available || agotado;
 
       // Fila superior: etiqueta de categoría (izq.) + píldora de stock (der.).
-      // La píldora es EXCLUSIVA de DIRECTO: COMPUESTO y ADICIONAL quedan limpias.
+      // Píldora EXCLUSIVA de DIRECTO y ADICIONAL: COMPUESTO queda limpio.
       const top = document.createElement("div");
       top.className = "product-card-top";
       const category = document.createElement("span");
@@ -433,6 +435,14 @@
           flag.classList.add(stockDirecto > 2 ? "is-ok" : "is-low");
           flag.textContent = `${stockDirecto} disp.`;
         }
+        top.append(flag);
+      } else if (esAdicional && Number.isFinite(product.disponibilidadAproximada)) {
+        // ADICIONAL: píldora informativa (best-effort). En `0 disp.` la tarjeta NO se
+        // deshabilita ni se bloquea el `+`: los adicionales siempre son vendibles.
+        const flag = document.createElement("span");
+        flag.className = "product-flag";
+        flag.classList.add(product.disponibilidadAproximada > 2 ? "is-ok" : "is-low");
+        flag.textContent = `${product.disponibilidadAproximada} disp.`;
         top.append(flag);
       }
 
