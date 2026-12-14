@@ -49,7 +49,10 @@
     currentView: "menu",
     tanks: [],
     mezclas: [],
-    activeTank: null
+    activeTank: null,
+    // Fase 3.4 — estado de caja (bloqueo de venta si está cerrada / jornada prolongada).
+    cajaAbierta: true,
+    jornadaProlongada: false
   };
 
   const $ = (selector, root = document) => root.querySelector(selector);
@@ -1074,6 +1077,10 @@
 
   async function submitOrder() {
     if (state.submitting) return;
+    if (!state.cajaAbierta) {
+      showToast("🔒 La caja está cerrada. Pide al administrador que ejecute /abrir_caja.", "error");
+      return;
+    }
     const validationError = validateOrder();
     if (validationError) {
       showToast(validationError, "error");
@@ -1096,8 +1103,15 @@
       showToast(orderNumber ? `Comanda #${orderNumber} registrada correctamente.` : "Comanda registrada correctamente.");
       sincronizarCatalogo = true;
     } catch (error) {
-      showToast(error.message || "No fue posible registrar la comanda.", "error");
-      // 409 (p. ej. DIRECTO sin stock): refresca el menú para reflejar el stock real.
+      const cajaCerrada =
+        error instanceof ApiError && error.status === 409 && error.body?.code === "CAJA_CERRADA";
+      if (cajaCerrada) {
+        state.cajaAbierta = false;
+        showToast("🔒 La caja está cerrada. Pide al administrador que ejecute /abrir_caja.", "error");
+      } else {
+        showToast(error.message || "No fue posible registrar la comanda.", "error");
+      }
+      // 409 (p. ej. DIRECTO sin stock o caja cerrada): refresca el menú y el estado.
       if (error instanceof ApiError && error.status === 409) sincronizarCatalogo = true;
     } finally {
       state.submitting = false;
@@ -1109,6 +1123,41 @@
     // bootstrap para actualizar stock DIRECTO y unidades por sabor y re-renderizar la
     // vista, sin cerrar la Mini App ni bloquear al usuario.
     if (sincronizarCatalogo) await refrescarCatalogo({ forzar: true });
+  }
+
+  // Fase 3.4 — Banner de estado de caja (caja cerrada / jornada prolongada).
+  // Bloquea visualmente la toma de pedidos y recuerda cerrar cajas olvidadas (> 8 h).
+  function renderEstadoCaja(data) {
+    const abierta = data?.caja_abierta !== false;
+    const prolongada = Boolean(data?.jornada_prolongada);
+    state.cajaAbierta = abierta;
+    state.jornadaProlongada = prolongada;
+
+    let banner = document.getElementById("caja-banner");
+    if (abierta && !prolongada) {
+      if (banner) banner.remove();
+      return;
+    }
+    if (!banner) {
+      banner = document.createElement("div");
+      banner.id = "caja-banner";
+      banner.setAttribute("role", "alert");
+      document.body.prepend(banner);
+    }
+    banner.replaceChildren();
+    const title = document.createElement("strong");
+    const copy = document.createElement("span");
+    if (!abierta) {
+      banner.className = "caja-banner caja-cerrada";
+      title.textContent = "🔒 Caja cerrada";
+      copy.textContent = "No se pueden tomar pedidos. Pide al administrador que ejecute /abrir_caja.";
+    } else {
+      const horas = Number(data?.jornada_horas_abierta ?? 0);
+      banner.className = "caja-banner caja-prolongada";
+      title.textContent = "⏰ Jornada prolongada";
+      copy.textContent = `La caja lleva ~${horas.toFixed(0)} h abierta. Recuerda cerrarla con /cerrar_caja.`;
+    }
+    banner.append(title, copy);
   }
 
   // Aplica un bootstrap ya recibido a la vista (sin red). Reutilizable por la carga
@@ -1137,6 +1186,7 @@
     elements.appContent.hidden = false;
     setServiceStatus("Menú actualizado");
     setupBottomNav();
+    renderEstadoCaja(data);
   }
 
   async function loadMenu() {
