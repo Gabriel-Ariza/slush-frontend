@@ -10,7 +10,8 @@
       bootstrap: "/api/v1/catalog/bootstrap",
       orders: "/api/v1/orders",
       tanks: "/api/v1/inventory/tanques/activos",
-      mezclas: "/api/v1/inventory/mezclas"
+      mezclas: "/api/v1/inventory/mezclas",
+      insumosMerma: "/api/v1/inventory/insumos-merma"
     }),
     requestTimeoutMs: 15000,
     maxQuantityPerLine: 30,
@@ -50,6 +51,11 @@
     tanks: [],
     mezclas: [],
     activeTank: null,
+    // Fase 3.4 (cont.) — vista Merma (solo ADMIN/SUPER_ADMIN).
+    mermaTab: "granizado",
+    mermaInsumos: [],
+    mermaQuery: "",
+    activeMerma: null,
     // Fase 3.4 — estado de caja (bloqueo de venta si está cerrada / jornada prolongada).
     cajaAbierta: true,
     jornadaProlongada: false
@@ -120,7 +126,20 @@
     tankDialogTitle: $("#tank-dialog-title"),
     tankDialogSubtitle: $("#tank-dialog-subtitle"),
     tankDialogBody: $("#tank-dialog-body"),
-    closeTankDialog: $("#close-tank-dialog")
+    closeTankDialog: $("#close-tank-dialog"),
+    // Fase 3.4 (cont.) — vista Merma.
+    navMermaTab: $("#nav-merma-tab"),
+    mermaView: $("#merma-view"),
+    mermaPills: $("#merma-pills"),
+    mermaList: $("#merma-list"),
+    mermaEmpty: $("#merma-empty"),
+    mermaUpdated: $("#merma-updated"),
+    mermaSheet: $("#merma-sheet"),
+    mermaSheetTitle: $("#merma-sheet-title"),
+    mermaSheetEyebrow: $("#merma-sheet-eyebrow"),
+    mermaSheetSubtitle: $("#merma-sheet-subtitle"),
+    mermaSheetBody: $("#merma-sheet-body"),
+    mermaSheetClose: $("#merma-sheet-close")
   };
 
   class ApiError extends Error {
@@ -228,6 +247,25 @@
         body: JSON.stringify(body)
       });
     }
+
+    // Fase 3.4 (cont.) — Vista Merma (insumos de barra + mermas de tanque/insumo).
+    loadInsumosMerma() {
+      return this.request(CONFIG.endpoints.insumosMerma, { method: "GET" });
+    }
+
+    mermaTanque(body) {
+      return this.request("/api/v1/inventory/mermas/tanque", {
+        method: "POST",
+        body: JSON.stringify(body)
+      });
+    }
+
+    mermaInsumo(body) {
+      return this.request("/api/v1/inventory/mermas/insumo", {
+        method: "POST",
+        body: JSON.stringify(body)
+      });
+    }
   }
 
   const api = new ApiClient(CONFIG.apiBaseUrl, () => state.token);
@@ -241,6 +279,19 @@
     toast.className = `toast${type === "error" ? " is-error" : ""}`;
     toast.textContent = message;
     elements.toastRegion.append(toast);
+    // Top-layer (Popover): el toast se muestra SIEMPRE por encima de modales y
+    // bottom-sheets (los `<dialog>` nativos ganan a cualquier z-index). Si el
+    // webview no soporta Popover, cae al z-index alto (--z-toast).
+    try {
+      if (
+        typeof elements.toastRegion.showPopover === "function" &&
+        !elements.toastRegion.matches(":popover-open")
+      ) {
+        elements.toastRegion.showPopover();
+      }
+    } catch (error) {
+      /* sin soporte de Popover: se mantiene el z-index alto */
+    }
     window.setTimeout(() => toast.remove(), 3600);
   }
 
@@ -318,6 +369,28 @@
     const ml = Math.round(Number(value) || 0);
     if (ml >= 10000 && ml % 1000 === 0) return `${ml / 1000} L`;
     return `${new Intl.NumberFormat("es-CO").format(ml)} ml`;
+  }
+
+  // Volumen inteligente (espejo de `_fmt_ml` del notificador y `formato_volumen`
+  // del bot): 6000 -> "6L", 5400 -> "5.4L", 5000 -> "5L"; 4858 -> "4.858 ml",
+  // 550 -> "550 ml".
+  function fmtVolumen(value) {
+    const ml = Math.round(Number(value) || 0);
+    if (ml >= 1000 && ml % 100 === 0) {
+      const l = ml / 1000;
+      const txt = Number.isInteger(l) ? String(l) : l.toFixed(1);
+      return `${txt}L`;
+    }
+    return `${new Intl.NumberFormat("es-CO").format(ml)} ml`;
+  }
+
+  // Cantidad de un insumo respetando su unidad (UNIDAD / GR / ML).
+  function fmtCantidadInsumo(unidad, value) {
+    const n = Math.round(Number(value) || 0);
+    const u = String(unidad || "").toUpperCase();
+    if (u === "UNIDAD") return `${new Intl.NumberFormat("es-CO").format(n)} unid.`;
+    if (u === "GR") return `${new Intl.NumberFormat("es-CO").format(n)} g`;
+    return fmtVolumen(n);
   }
 
   // Peso de categoría para el orden estable de la carta (COMPUESTO -> DIRECTO -> ADICIONAL).
@@ -969,15 +1042,17 @@
   }
 
   function switchView(view) {
-    const target = view === "cart" || view === "tanks" ? view : "menu";
+    const target = ["cart", "tanks", "merma"].includes(view) ? view : "menu";
     const isCart = target === "cart";
     const isTanks = target === "tanks";
+    const isMerma = target === "merma";
     state.currentView = target;
     if (elements.menuView) elements.menuView.hidden = target !== "menu";
     if (elements.cartView) elements.cartView.hidden = !isCart;
     if (elements.tanksView) elements.tanksView.hidden = !isTanks;
-    // El bloque hero ("SERVICIO DE HOY / Tomar pedido") se oculta en Tanques.
-    if (elements.welcomeRow) elements.welcomeRow.hidden = isTanks;
+    if (elements.mermaView) elements.mermaView.hidden = !isMerma;
+    // El bloque hero ("SERVICIO DE HOY / Tomar pedido") se oculta en Tanques/Merma.
+    if (elements.welcomeRow) elements.welcomeRow.hidden = isTanks || isMerma;
     $$("[data-nav]").forEach(button => {
       const active = button.dataset.nav === target;
       button.classList.toggle("is-active", active);
@@ -986,6 +1061,7 @@
     });
     if (isCart) renderCart();
     if (isTanks) refreshTanks();
+    if (isMerma) refreshMerma();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -1222,11 +1298,14 @@
     return ROLES_TANQUES.includes(rol);
   }
 
-  // Muestra la pestaña Tanques solo para admins; si deja de serlo, vuelve a Menú.
+  // Muestra las pestañas Tanques y Merma solo para admins; si deja de serlo, vuelve a Menú.
   function setupBottomNav() {
     const visible = puedeGestionarTanques();
     if (elements.navTanksTab) elements.navTanksTab.hidden = !visible;
-    if (!visible && state.currentView === "tanks") switchView("menu");
+    if (elements.navMermaTab) elements.navMermaTab.hidden = !visible;
+    if (!visible && (state.currentView === "tanks" || state.currentView === "merma")) {
+      switchView("menu");
+    }
   }
 
   function tankSemaphore(tank) {
@@ -1283,7 +1362,7 @@
       metaRow.className = "tank-meta-row";
       const sub = document.createElement("small");
       sub.className = "tank-sub";
-      sub.textContent = `${flavorLicorLabel(tank)} · Máquina ${tank.maquina_id}`;
+      sub.textContent = `${flavorLicorLabel(tank)} · Máquina ${tank.maquina_id} · ${fmtVolumen(tank.ml_esperados)}`;
       metaRow.append(sub);
       if (tone === "empty" || tone === "low") {
         const alert = document.createElement("span");
@@ -1325,7 +1404,7 @@
       );
     }
     if (elements.tankDialogSubtitle) {
-      elements.tankDialogSubtitle.textContent = `${flavorLicorLabel(tank)} · Máquina ${tank.maquina_id} · ${Math.round(Number(tank.ml_esperados))} ml`;
+      elements.tankDialogSubtitle.textContent = `${flavorLicorLabel(tank)} · Máquina ${tank.maquina_id} · ${fmtVolumen(tank.ml_esperados)}`;
     }
     renderTankDialog();
     if (typeof elements.tankDialog.showModal === "function") elements.tankDialog.showModal();
@@ -1415,7 +1494,7 @@
       if (!confirmando) {
         const hint = document.createElement("p");
         hint.className = "field-hint";
-        hint.textContent = "El sabor actual pasa a CERRADO y se carga el nuevo sabor.";
+        hint.textContent = "Rellenas o combinas por encima (boleo) sin vaciar la máquina. Ingresa los ml agregados con taza medidora.";
         panel.append(hint);
 
         const opciones = state.mezclas.filter(
@@ -1442,10 +1521,10 @@
         list.className = "flavor-picker";
         panel.append(list);
 
-        // Mililitros iniciales (se autocompletan al elegir una tarjeta, editable).
+        // Mililitros AGREGADOS con taza medidora (se autocompletan al elegir la bolsa).
         const label = document.createElement("label");
         label.className = "field-label-inline";
-        label.textContent = "Mililitros iniciales";
+        label.textContent = "Mililitros agregados (taza medidora)";
         panel.append(label);
         const mlField = document.createElement("div");
         mlField.className = "money-field";
@@ -1459,6 +1538,38 @@
         mlUnit.textContent = "ml";
         mlField.append(mlInput, mlUnit);
         panel.append(mlField);
+
+        // Modo boleo (por defecto): rellenar/combinar encima conservando el remanente.
+        const modoLabel = document.createElement("label");
+        modoLabel.className = "choice-option";
+        const modoInput = document.createElement("input");
+        modoInput.type = "checkbox";
+        modoInput.checked = true;
+        const modoCopy = document.createElement("span");
+        modoCopy.className = "choice-copy";
+        const modoStrong = document.createElement("strong");
+        modoStrong.textContent = "Rellenar y combinar encima (boleo)";
+        const modoSmall = document.createElement("small");
+        modoSmall.textContent = "Conserva el remanente del sabor anterior en el tanque.";
+        modoCopy.append(modoStrong, modoSmall);
+        modoLabel.append(modoInput, modoCopy);
+        panel.append(modoLabel);
+
+        // Vista previa del total resultante (remanente + agregados) antes de confirmar.
+        const remanente = Math.max(0, Math.round(Number(actual.ml_esperados) || 0));
+        const preview = document.createElement("p");
+        preview.className = "confirm-summary";
+        const actualizarPreview = () => {
+          const agregado = Math.max(0, Math.round(Number(mlInput.value) || 0));
+          const total = modoInput.checked ? remanente + agregado : agregado;
+          preview.textContent = modoInput.checked
+            ? `Remanente ${fmtVolumen(remanente)} + ${fmtVolumen(agregado)} = ${fmtVolumen(total)} en el tanque.`
+            : `El tanque arranca desde cero con ${fmtVolumen(agregado)}.`;
+        };
+        mlInput.addEventListener("input", actualizarPreview);
+        modoInput.addEventListener("change", actualizarPreview);
+        actualizarPreview();
+        panel.append(preview);
 
         let seleccionId = null;
 
@@ -1514,7 +1625,7 @@
                 const dot = document.createElement("i");
                 dot.className = "flavor-avail-dot";
                 dot.setAttribute("aria-hidden", "true");
-                avail.append(dot, document.createTextNode(formatStockMl(stock)));
+                avail.append(dot, document.createTextNode(fmtVolumen(stock)));
               }
 
               card.append(radio, copy, avail);
@@ -1543,13 +1654,14 @@
           }
           const ml = Math.round(Number(mlInput.value));
           if (!Number.isFinite(ml) || ml <= 0) {
-            showToast("Indica mililitros iniciales válidos.", "error");
+            showToast("Indica mililitros agregados válidos.", "error");
             return;
           }
           const elegida = state.mezclas.find((m) => String(m.id) === String(seleccionId));
           payload = {
             mezcla_id: Number(seleccionId),
             ml_iniciales: ml,
+            conservar_remanente: modoInput.checked,
             nombre: flavorDisplayName(elegida ?? { nombre: "nuevo sabor" })
           };
           confirmando = true;
@@ -1561,7 +1673,13 @@
 
       const resumen = document.createElement("p");
       resumen.className = "confirm-summary";
-      resumen.textContent = `Cambiar T${actual.numero_tanque} de "${flavorDisplayName(actual)}" a "${payload.nombre}" con ${payload.ml_iniciales} ml.`;
+      const remanenteConfirm = Math.max(0, Math.round(Number(actual.ml_esperados) || 0));
+      const totalFinal = payload.conservar_remanente
+        ? remanenteConfirm + payload.ml_iniciales
+        : payload.ml_iniciales;
+      resumen.textContent = payload.conservar_remanente
+        ? `Cambiar T${actual.numero_tanque} a "${payload.nombre}": agregas ${fmtVolumen(payload.ml_iniciales)} sobre el remanente · total ${fmtVolumen(totalFinal)}.`
+        : `Cambiar T${actual.numero_tanque} a "${payload.nombre}": el tanque arranca desde cero con ${fmtVolumen(payload.ml_iniciales)}.`;
       panel.append(resumen);
 
       const ok = document.createElement("button");
@@ -1675,7 +1793,8 @@
     try {
       await api.cambiarSaborTanque(tank.id, {
         mezcla_id: payload.mezcla_id,
-        ml_iniciales: String(payload.ml_iniciales)
+        ml_iniciales: String(payload.ml_iniciales),
+        conservar_remanente: payload.conservar_remanente !== false
       });
       elements.tankDialog.close();
       showToast("Sabor cambiado en vivo.");
@@ -1696,6 +1815,301 @@
     } catch (error) {
       showToast(error.message || "No se pudo cerrar el tanque.", "error");
     }
+  }
+
+  // --------------------------------------------------------------------- //
+  // Fase 3.4 (cont.) — Vista Merma (solo ADMIN/SUPER_ADMIN).
+  // --------------------------------------------------------------------- //
+  const MERMA_TABS = Object.freeze([
+    { key: "granizado", label: "Granizado" },
+    { key: "empaque", label: "Vasos y empaques" },
+    { key: "materia", label: "Dulces y toppings" }
+  ]);
+  const MERMA_MOTIVOS = Object.freeze({
+    granizado: ["Pruebas", "Derrame", "Espuma / Calidad", "Otro"],
+    empaque: ["Dañado / Roto", "Pruebas", "Caído", "Otro"],
+    materia: ["Pruebas", "Derrame", "Calidad", "Otro"]
+  });
+
+  function mermaTipoInsumo() {
+    if (state.mermaTab === "empaque") return "EMPAQUE";
+    if (state.mermaTab === "materia") return "MATERIA_PRIMA";
+    return null;
+  }
+
+  async function refreshMerma() {
+    if (elements.mermaUpdated) elements.mermaUpdated.textContent = "Actualizando…";
+    try {
+      const [tanks, insumos] = await Promise.all([api.loadTanks(), api.loadInsumosMerma()]);
+      state.tanks = Array.isArray(tanks) ? tanks : [];
+      state.mermaInsumos = Array.isArray(insumos) ? insumos : [];
+      renderMermaPills();
+      renderMermaList();
+      if (elements.mermaUpdated) elements.mermaUpdated.textContent = "En vivo";
+    } catch (error) {
+      showToast(error.message || "No se pudo cargar la vista de merma.", "error");
+    }
+  }
+
+  function renderMermaPills() {
+    if (!elements.mermaPills) return;
+    elements.mermaPills.replaceChildren();
+    MERMA_TABS.forEach(tab => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = `category-chip${state.mermaTab === tab.key ? " is-active" : ""}`;
+      button.textContent = tab.label;
+      button.addEventListener("click", () => {
+        state.mermaTab = tab.key;
+        state.mermaQuery = "";
+        renderMermaPills();
+        renderMermaList();
+      });
+      elements.mermaPills.append(button);
+    });
+  }
+
+  function renderMermaList() {
+    if (!elements.mermaList) return;
+    elements.mermaList.replaceChildren();
+    if (state.mermaTab === "granizado") {
+      renderMermaTanques();
+      return;
+    }
+    if (state.mermaTab === "materia") {
+      const search = document.createElement("input");
+      search.type = "search";
+      search.className = "merma-search";
+      search.placeholder = "Buscar topping…";
+      search.value = state.mermaQuery;
+      search.addEventListener("input", () => {
+        state.mermaQuery = search.value;
+        renderMermaCards();
+      });
+      elements.mermaList.append(search);
+    }
+    const cards = document.createElement("div");
+    cards.className = "merma-list";
+    cards.id = "merma-cards";
+    elements.mermaList.append(cards);
+    renderMermaCards();
+  }
+
+  function renderMermaTanques() {
+    state.tanks.forEach(tank => {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "merma-card";
+      card.style.setProperty("--flavor-color", normalizeColor(tank.color_hex));
+      const top = document.createElement("div");
+      top.className = "merma-card-top";
+      const name = document.createElement("strong");
+      name.className = "merma-name";
+      name.textContent = `${flavorDisplayName(tank)} · T${tank.numero_tanque}`;
+      const qty = document.createElement("span");
+      qty.className = `merma-qty${Number(tank.ml_esperados) > 0 ? "" : " is-nostock"}`;
+      qty.textContent = fmtVolumen(tank.ml_esperados);
+      top.append(name, qty);
+      const sub = document.createElement("small");
+      sub.className = "merma-sub";
+      sub.textContent = `${flavorLicorLabel(tank)} · Máquina ${tank.maquina_id}`;
+      card.append(top, sub);
+      card.addEventListener("click", () => openMermaSheet("granizado", "tanque", tank));
+      elements.mermaList.append(card);
+    });
+    const vacio = state.tanks.length === 0;
+    if (elements.mermaEmpty) elements.mermaEmpty.hidden = !vacio;
+    elements.mermaList.hidden = vacio;
+  }
+
+  function renderMermaCards() {
+    const cont = document.getElementById("merma-cards");
+    if (!cont) return;
+    cont.replaceChildren();
+    const tipo = mermaTipoInsumo();
+    const q = state.mermaQuery.trim().toLocaleLowerCase("es");
+    const insumos = state.mermaInsumos.filter(item => {
+      if (String(item.tipo_insumo).toUpperCase() !== tipo) return false;
+      if (!q) return true;
+      return String(item.nombre).toLocaleLowerCase("es").includes(q);
+    });
+    insumos.forEach(item => {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "merma-card";
+      const top = document.createElement("div");
+      top.className = "merma-card-top";
+      const name = document.createElement("strong");
+      name.className = "merma-name";
+      name.textContent = item.nombre;
+      const qty = document.createElement("span");
+      const sinStock = Number(item.stock_actual) <= 0;
+      qty.className = `merma-qty${sinStock ? " is-nostock" : ""}`;
+      qty.textContent = fmtCantidadInsumo(item.unidad_medida, item.stock_actual);
+      top.append(name, qty);
+      const sub = document.createElement("small");
+      sub.className = "merma-sub";
+      sub.textContent = String(item.tipo_insumo).toUpperCase() === "EMPAQUE" ? "Empaque" : "Topping / materia prima";
+      card.append(top, sub);
+      card.addEventListener("click", () => openMermaSheet(state.mermaTab === "empaque" ? "empaque" : "materia", "insumo", item));
+      cont.append(card);
+    });
+    const vacio = insumos.length === 0;
+    if (elements.mermaEmpty) elements.mermaEmpty.hidden = !vacio;
+    elements.mermaList.hidden = state.mermaTab === "empaque" && vacio;
+    if (state.mermaTab === "materia") elements.mermaList.hidden = false;
+  }
+
+  function closeMermaSheet() {
+    if (elements.mermaSheet) elements.mermaSheet.hidden = true;
+    state.activeMerma = null;
+  }
+
+  function openMermaSheet(tabKey, kind, item) {
+    state.activeMerma = { tab: tabKey, kind, item };
+    if (elements.mermaSheetTitle) {
+      elements.mermaSheetTitle.textContent = kind === "tanque"
+        ? `${flavorDisplayName(item)} · T${item.numero_tanque}`
+        : item.nombre;
+    }
+    if (elements.mermaSheetEyebrow) {
+      elements.mermaSheetEyebrow.textContent = kind === "tanque"
+        ? "MERMA DE GRANIZADO"
+        : (String(item.tipo_insumo).toUpperCase() === "EMPAQUE" ? "MERMA DE EMPAQUE" : "MERMA DE TOPPING");
+    }
+    if (elements.mermaSheetSubtitle) {
+      elements.mermaSheetSubtitle.textContent = kind === "tanque"
+        ? `${flavorLicorLabel(item)} · ${fmtVolumen(item.ml_esperados)} disponibles`
+        : `Disponible: ${fmtCantidadInsumo(item.unidad_medida, item.stock_actual)}`;
+    }
+    renderMermaSheetBody();
+    if (elements.mermaSheet) elements.mermaSheet.hidden = false;
+  }
+
+  function renderMermaSheetBody() {
+    const body = elements.mermaSheetBody;
+    if (!body || !state.activeMerma) return;
+    const { tab, kind, item } = state.activeMerma;
+    body.replaceChildren();
+
+    // 1) Cantidad a mermar: chips rápidos + campo manual (respeta la unidad).
+    const esUnidad = kind === "insumo" && String(item.unidad_medida).toUpperCase() === "UNIDAD";
+    const cantidadChips = kind === "tanque" ? [50, 100, 200, 355]
+      : (esUnidad ? [1, 2, 5, 10] : [50, 100, 200, 500]);
+    const unidadTxt = kind === "tanque" ? "ml"
+      : (esUnidad ? "unid." : (String(item.unidad_medida).toUpperCase() === "GR" ? "g" : "ml"));
+
+    let seleccion = cantidadChips[0];
+    const chipLabel = document.createElement("p");
+    chipLabel.className = "field-hint";
+    chipLabel.textContent = `Cantidad a mermar (${unidadTxt}):`;
+    body.append(chipLabel);
+
+    const chipsWrap = document.createElement("div");
+    chipsWrap.className = "sheet-chips";
+    const chipButtons = [];
+    cantidadChips.forEach(valor => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = `chip${valor === seleccion ? " is-active" : ""}`;
+      chip.textContent = String(valor);
+      chip.addEventListener("click", () => {
+        seleccion = valor;
+        manualInput.value = "";
+        chipButtons.forEach(b => b.classList.toggle("is-active", b === chip));
+      });
+      chipButtons.push(chip);
+      chipsWrap.append(chip);
+    });
+    body.append(chipsWrap);
+
+    const manualField = document.createElement("div");
+    manualField.className = "money-field";
+    const manualInput = document.createElement("input");
+    manualInput.type = "number";
+    manualInput.min = "1";
+    manualInput.step = "1";
+    manualInput.placeholder = `Otro valor (${unidadTxt})`;
+    const manualUnit = document.createElement("span");
+    manualUnit.className = "money-prefix";
+    manualUnit.textContent = unidadTxt;
+    manualInput.addEventListener("input", () => {
+      if (Number(manualInput.value) > 0) chipButtons.forEach(b => b.classList.remove("is-active"));
+    });
+    manualField.append(manualInput, manualUnit);
+    body.append(manualField);
+
+    // 2) Motivo: chips (uno seleccionado).
+    const motivos = MERMA_MOTIVOS[tab] || MERMA_MOTIVOS.granizado;
+    let motivo = motivos[0];
+    const motivoLabel = document.createElement("p");
+    motivoLabel.className = "field-hint";
+    motivoLabel.textContent = "Motivo:";
+    body.append(motivoLabel);
+    const motivoWrap = document.createElement("div");
+    motivoWrap.className = "sheet-chips";
+    const motivoButtons = [];
+    motivos.forEach(texto => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = `chip${texto === motivo ? " is-active" : ""}`;
+      chip.textContent = texto;
+      chip.addEventListener("click", () => {
+        motivo = texto;
+        motivoButtons.forEach(b => b.classList.toggle("is-active", b === chip));
+      });
+      motivoButtons.push(chip);
+      motivoWrap.append(chip);
+    });
+    body.append(motivoWrap);
+
+    // 3) Confirmar.
+    const confirm = document.createElement("button");
+    confirm.type = "button";
+    confirm.className = "button button-primary button-block";
+    confirm.textContent = "Registrar merma";
+    confirm.addEventListener("click", () => {
+      const manual = Math.round(Number(manualInput.value) || 0);
+      const cantidad = manual > 0 ? manual : Math.round(Number(seleccion) || 0);
+      if (!Number.isFinite(cantidad) || cantidad <= 0) {
+        showToast("Indica una cantidad válida.", "error");
+        return;
+      }
+      submitMerma(kind, item, cantidad, motivo);
+    });
+    body.append(confirm);
+  }
+
+  async function submitMerma(kind, item, cantidad, motivo) {
+    try {
+      if (kind === "tanque") {
+        await api.mermaTanque({
+          carga_tanque_dia_id: Number(item.id),
+          ml_merma: String(cantidad),
+          motivo
+        });
+      } else {
+        await api.mermaInsumo({
+          insumo_id: Number(item.id),
+          cantidad: String(cantidad),
+          motivo
+        });
+      }
+      closeMermaSheet();
+      const etiqueta = kind === "tanque" ? `T${item.numero_tanque}` : item.nombre;
+      const medida = kind === "tanque"
+        ? `${cantidad} ml`
+        : fmtCantidadInsumo(item.unidad_medida, cantidad);
+      showToast(`Merma registrada: ${etiqueta} · ${medida} · ${motivo}.`);
+      await afterMermaAction();
+    } catch (error) {
+      showToast(error.message || "No se pudo registrar la merma.", "error");
+    }
+  }
+
+  async function afterMermaAction() {
+    // Refresca tanques, insumos de merma y catálogo de Comandas de una sola vez.
+    await Promise.all([refreshMerma(), refrescarCatalogo({ forzar: true })]);
   }
 
   async function initialize() {
@@ -1747,6 +2161,7 @@
       try {
         await loadMenu();
         if (state.currentView === "tanks") await refreshTanks();
+        if (state.currentView === "merma") await refreshMerma();
         showToast("Menú actualizado.");
       } catch (error) {
         showToast(error.message, "error");
@@ -1762,6 +2177,17 @@
     if (elements.tankDialog) {
       elements.tankDialog.addEventListener("click", (event) => {
         if (event.target === elements.tankDialog) elements.tankDialog.close();
+      });
+    }
+    // Fase 3.4 (cont.) — bottom-sheet de Merma (cierre por X o backdrop).
+    if (elements.mermaSheetClose) {
+      elements.mermaSheetClose.addEventListener("click", closeMermaSheet);
+    }
+    if (elements.mermaSheet) {
+      elements.mermaSheet.addEventListener("click", (event) => {
+        if (event.target === elements.mermaSheet || event.target.classList?.contains("sheet-backdrop")) {
+          closeMermaSheet();
+        }
       });
     }
     $("#back-to-menu").addEventListener("click", () => switchView("menu"));
@@ -1838,6 +2264,7 @@
       if (document.visibilityState === "visible") {
         refrescarCatalogo();
         if (state.currentView === "tanks") refreshTanks();
+        if (state.currentView === "merma") refreshMerma();
       }
     });
   }

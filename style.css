@@ -15,6 +15,11 @@
   --danger: #b84a42;
   --shadow: 0 12px 32px rgba(31, 48, 39, .07);
   --radius: 18px;
+  /* Capas de apilamiento: el toast SIEMPRE por encima de modales/bottom-sheets. */
+  --z-nav: 900;
+  --z-sheet: 1200;
+  --z-modal: 1100;
+  --z-toast: 2000;
   font-family: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -192,8 +197,8 @@ textarea::placeholder, input::placeholder { color: #a3aca5; }
 .quantity-row small { color: var(--muted); font-size: 10px; }
 .dialog-footer { display: block; padding: 14px 22px calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--surface); }
 .button-block { width: 100%; }
-.toast-region { position: fixed; z-index: 10000; right: 16px; bottom: calc(18px + env(safe-area-inset-bottom)); left: 16px; display: grid; justify-items: center; pointer-events: none; }
-.toast { position: relative; z-index: 10000; max-width: 440px; padding: 12px 16px; border-radius: 12px; background: #24372d; color: white; box-shadow: var(--shadow); font-size: 12px; line-height: 1.45; animation: toast-in .18s ease-out; }
+.toast-region { position: fixed; z-index: var(--z-toast); right: 16px; bottom: calc(18px + env(safe-area-inset-bottom)); left: 16px; display: grid; justify-items: center; pointer-events: none; margin: 0; padding: 0; border: 0; background: transparent; }
+.toast { position: relative; z-index: var(--z-toast); max-width: 440px; padding: 12px 16px; border-radius: 12px; background: #24372d; color: white; box-shadow: var(--shadow); font-size: 12px; line-height: 1.45; animation: toast-in .18s ease-out; }
 .toast.is-error { background: #8f3933; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
@@ -258,12 +263,12 @@ textarea::placeholder, input::placeholder { color: #a3aca5; }
 /* ------------------------------------------------------------------ */
 /* Fase 3.3 — Barra de navegación inferior fija (Menú | Comanda | Tanques) */
 /* ------------------------------------------------------------------ */
-.bottom-nav { position: fixed; right: 0; bottom: 0; left: 0; z-index: 900; background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -6px 20px rgba(31, 48, 39, .06); padding-bottom: env(safe-area-inset-bottom); }
+.bottom-nav { position: fixed; right: 0; bottom: 0; left: 0; z-index: var(--z-nav); background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -6px 20px rgba(31, 48, 39, .06); padding-bottom: env(safe-area-inset-bottom); }
 .bottom-nav-inner { width: min(100%, 760px); margin: 0 auto; display: flex; }
-.bottom-nav-tab { flex: 1; min-height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 7px 4px; border: 0; background: transparent; color: var(--muted); font-size: 11px; font-weight: 700; }
+.bottom-nav-tab { flex: 1 1 0; min-width: 0; min-height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 7px 2px; border: 0; background: transparent; color: var(--muted); font-size: 11px; font-weight: 700; }
 .bottom-nav-tab.is-active { color: var(--brand); }
 .bottom-nav-icon { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.bottom-nav-label { font-size: 11px; font-weight: 700; }
+.bottom-nav-label { font-size: 11px; font-weight: 700; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bottom-nav-icon-wrap { position: relative; display: inline-flex; }
 .bottom-nav-badge { position: absolute; top: -6px; right: -10px; min-width: 17px; height: 17px; display: inline-grid; place-items: center; padding: 0 4px; border-radius: 999px; background: var(--brand); color: #fff; font-size: 10px; font-weight: 800; }
 
@@ -290,6 +295,43 @@ textarea::placeholder, input::placeholder { color: #a3aca5; }
   background: #fffbeb;
   color: #92400e;
   border-bottom-color: #fde68a;
+}
+
+/* ------------------------------------------------------------------ */
+/* Fase 3.4 — Vista Merma (solo ADMIN/SUPER_ADMIN) + bottom-sheet ligero */
+/* ------------------------------------------------------------------ */
+.merma-list { display: grid; gap: 11px; }
+.merma-card { min-height: 74px; display: flex; flex-direction: column; gap: 5px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 15px; background: var(--surface); text-align: left; transition: border-color .15s, transform .15s; }
+.merma-card:active { transform: scale(.99); }
+.merma-card:hover { border-color: #b8c9bd; }
+.merma-card-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.merma-name { font: 700 14px/1.3 Manrope, sans-serif; }
+.merma-sub { color: var(--muted); font-size: 10px; }
+.merma-qty { flex-shrink: 0; padding: 4px 10px; border-radius: 999px; font: 700 12px Manrope, sans-serif; white-space: nowrap; background-color: color-mix(in srgb, var(--flavor-color, var(--brand)) 14%, #FFFFFF); color: color-mix(in srgb, var(--flavor-color, var(--brand)) 72%, #111827); }
+.merma-qty.is-nostock { background: #F1F3F0; color: var(--muted); }
+.merma-search { width: 100%; height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 11px; background: #fbfcfa; color: var(--ink); font-size: 13px; margin-bottom: 4px; }
+
+/* Bottom-sheet ultraligero (no nativo <dialog>): por debajo del toast. */
+.sheet { position: fixed; inset: 0; z-index: var(--z-sheet); }
+.sheet-backdrop { position: absolute; inset: 0; background: rgba(18, 30, 23, .48); backdrop-filter: blur(3px); }
+.sheet-panel { position: absolute; right: 0; bottom: 0; left: 0; max-height: 88dvh; display: flex; flex-direction: column; margin: 0 auto; width: min(100%, 560px); padding-bottom: env(safe-area-inset-bottom); border-radius: 22px 22px 0 0; background: var(--surface); color: var(--ink); box-shadow: 0 -18px 60px #14251d40; animation: sheet-in .2s ease-out; }
+@keyframes sheet-in { from { transform: translateY(14px); opacity: .6; } to { transform: translateY(0); opacity: 1; } }
+.sheet-handle { width: 38px; height: 4px; margin: 10px auto 0; border-radius: 5px; background: #dce2dc; }
+.sheet-header { display: flex; justify-content: space-between; gap: 12px; padding: 14px 20px 12px; border-bottom: 1px solid var(--line); }
+.sheet-header h3 { margin: 0 0 4px; font-size: 19px; }
+.sheet-body { overflow-y: auto; padding: 16px 20px calc(18px + env(safe-area-inset-bottom)); display: grid; gap: 12px; }
+.sheet-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { padding: 9px 14px; border: 1px solid var(--line); border-radius: 30px; background: var(--surface); color: var(--muted); font-size: 12px; font-weight: 700; }
+.chip.is-active { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); }
+.stepper { display: flex; align-items: center; justify-content: center; gap: 14px; }
+.stepper-button { width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font-size: 22px; font-weight: 700; }
+.stepper-output { min-width: 64px; text-align: center; font: 800 22px Manrope, sans-serif; }
+
+/* Barra inferior con 4 pestañas en móviles estrechos (360px+). */
+@media (max-width: 400px) {
+  .bottom-nav-label { font-size: 10px; }
+  .bottom-nav-tab { font-size: 10px; padding: 6px 1px; }
+  .bottom-nav-icon { width: 20px; height: 20px; }
 }
 
 

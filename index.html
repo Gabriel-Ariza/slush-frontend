@@ -182,7 +182,24 @@
           <div id="tanks-empty" class="empty-state" hidden>
             <span class="empty-icon">🛢️</span>
             <h3>Sin tanques activos</h3>
-            <p>No hay cargas ACTIVO en este momento.</p>
+            <p id="tanks-empty-hint">Todos los tanques están cerrados. Usa /abrir_tanque en Telegram para cargar un sabor.</p>
+          </div>
+        </section>
+
+        <section id="merma-view" class="view-section" hidden>
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">CONTROL EN VIVO</p>
+              <h2>Merma</h2>
+            </div>
+            <span class="updated-label" id="merma-updated">Estado actual</span>
+          </div>
+          <div class="category-list" id="merma-pills" aria-label="Filtrar mermas"></div>
+          <div id="merma-list" class="merma-list" aria-live="polite"></div>
+          <div id="merma-empty" class="empty-state" hidden>
+            <span class="empty-icon">📉</span>
+            <h3>Nada para mermar</h3>
+            <p>No hay tanques activos ni insumos de barra en esta sección.</p>
           </div>
         </section>
 
@@ -202,6 +219,10 @@
             <button class="bottom-nav-tab" type="button" data-nav="tanks" id="nav-tanks-tab" hidden>
               <svg class="bottom-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/></svg>
               <span class="bottom-nav-label">Tanques</span>
+            </button>
+            <button class="bottom-nav-tab" type="button" data-nav="merma" id="nav-merma-tab" hidden>
+              <svg class="bottom-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l6 6 4-4 6 6"/><path d="M20 13v4h-4"/></svg>
+              <span class="bottom-nav-label">Merma</span>
             </button>
           </div>
         </nav>
@@ -280,6 +301,22 @@
     </div>
   </dialog>
 
-  <div id="toast-region" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
+  <div id="merma-sheet" class="sheet" hidden>
+    <div class="sheet-backdrop" data-sheet-close></div>
+    <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="merma-sheet-title">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <div>
+          <p class="eyebrow" id="merma-sheet-eyebrow">MERMA</p>
+          <h3 id="merma-sheet-title">Merma</h3>
+          <p class="dialog-description" id="merma-sheet-subtitle"></p>
+        </div>
+        <button class="icon-button" type="button" id="merma-sheet-close" aria-label="Cerrar">×</button>
+      </div>
+      <div class="sheet-body" id="merma-sheet-body"></div>
+    </div>
+  </div>
+
+  <div id="toast-region" class="toast-region" role="status" aria-live="polite" aria-atomic="true" popover="manual"></div>
 </body>
 </html>
