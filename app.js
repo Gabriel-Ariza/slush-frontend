@@ -46,7 +46,6 @@
     paymentMethods: [],
     submitting: false,
     // Fase 3.3 — vista Tanques (solo ADMIN/SUPER_ADMIN).
-    mode: "comandas",
     currentView: "menu",
     tanks: [],
     mezclas: [],
@@ -65,7 +64,6 @@
     serviceStatus: $("#service-status"),
     connectionLabel: $("#connection-label"),
     refreshButton: $("#refresh-button"),
-    menuCount: $("#menu-count"),
     cartCount: $("#cart-count"),
     productGrid: $("#product-grid"),
     categoryList: $("#category-list"),
@@ -108,8 +106,9 @@
     saveProduct: $("#save-product"),
     toastRegion: $("#toast-region"),
     // Fase 3.3 — vista Tanques.
-    modeSwitch: $("#mode-switch"),
-    primaryTabs: $(".primary-tabs"),
+    welcomeRow: $(".welcome-row"),
+    bottomNav: $("#bottom-nav"),
+    navTanksTab: $("#nav-tanks-tab"),
     tanksView: $("#tanks-view"),
     tankList: $("#tank-list"),
     tanksEmpty: $("#tanks-empty"),
@@ -277,7 +276,7 @@
 
   // Nombre limpio del sabor (Title Case, sin paréntesis): "Mandarina", "Frutos Rojos".
   function flavorDisplayName(item) {
-    const raw = String(item.nombre ?? item.name ?? "Sabor").trim();
+    const raw = String(item.nombre ?? item.name ?? item.sabor ?? "Sabor").trim();
     const base = raw
       .replace(/^mezcla\s+/i, "")
       .replace(/\s*\([^)]*\)\s*$/i, "")
@@ -300,6 +299,22 @@
       }
     }
     return licores.length ? licores.map(toTitleCase).join(" + ") : "Sin licor";
+  }
+
+  // Capacidad de bolsa en litros: 6000 -> "Bolsa 6L", 1500 -> "Bolsa 1.5L".
+  function formatCapacityL(value) {
+    const ml = Number(value) || 0;
+    const l = ml / 1000;
+    const txt = Number.isInteger(l) ? String(l) : l.toFixed(1);
+    return `Bolsa ${txt}L`;
+  }
+
+  // Stock en bodega: >= 10000 ml múltiplo de 1000 en litros ("18 L"); el resto en
+  // ml con separador de miles ("6.000 ml").
+  function formatStockMl(value) {
+    const ml = Math.round(Number(value) || 0);
+    if (ml >= 10000 && ml % 1000 === 0) return `${ml / 1000} L`;
+    return `${new Intl.NumberFormat("es-CO").format(ml)} ml`;
   }
 
   // Peso de categoría para el orden estable de la carta (COMPUESTO -> DIRECTO -> ADICIONAL).
@@ -515,7 +530,7 @@
     });
 
     elements.menuEmpty.hidden = visible.length > 0;
-    elements.menuCount.textContent = String(state.products.filter(item => item.available).length);
+    if (elements.menuCount) elements.menuCount.textContent = String(state.products.filter(item => item.available).length);
   }
 
   function renderFlavors(selectedId = null, product = null) {
@@ -924,7 +939,11 @@
     elements.cartEmpty.hidden = hasItems;
     elements.orderOptions.hidden = !hasItems;
     elements.orderSummary.hidden = !hasItems;
-    elements.cartCount.textContent = String(state.cart.reduce((sum, line) => sum + line.quantity, 0));
+    const totalItems = state.cart.reduce((sum, line) => sum + line.quantity, 0);
+    if (elements.cartCount) {
+      elements.cartCount.textContent = String(totalItems);
+      elements.cartCount.hidden = totalItems === 0;
+    }
     updateSummaryTotals();
   }
 
@@ -947,17 +966,23 @@
   }
 
   function switchView(view) {
-    const isCart = view === "cart";
-    state.currentView = isCart ? "cart" : "menu";
-    elements.menuView.hidden = isCart;
-    elements.cartView.hidden = !isCart;
-    $$("[data-view]").forEach(button => {
-      const active = button.dataset.view === view;
+    const target = view === "cart" || view === "tanks" ? view : "menu";
+    const isCart = target === "cart";
+    const isTanks = target === "tanks";
+    state.currentView = target;
+    if (elements.menuView) elements.menuView.hidden = target !== "menu";
+    if (elements.cartView) elements.cartView.hidden = !isCart;
+    if (elements.tanksView) elements.tanksView.hidden = !isTanks;
+    // El bloque hero ("SERVICIO DE HOY / Tomar pedido") se oculta en Tanques.
+    if (elements.welcomeRow) elements.welcomeRow.hidden = isTanks;
+    $$("[data-nav]").forEach(button => {
+      const active = button.dataset.nav === target;
       button.classList.toggle("is-active", active);
       if (active) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     });
     if (isCart) renderCart();
+    if (isTanks) refreshTanks();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -1111,7 +1136,7 @@
     elements.authState.hidden = true;
     elements.appContent.hidden = false;
     setServiceStatus("Menú actualizado");
-    setupModeSwitch();
+    setupBottomNav();
   }
 
   async function loadMenu() {
@@ -1147,32 +1172,11 @@
     return ROLES_TANQUES.includes(rol);
   }
 
-  // Muestra el switch solo para admins; si deja de serlo, vuelve a Comandas.
-  function setupModeSwitch() {
+  // Muestra la pestaña Tanques solo para admins; si deja de serlo, vuelve a Menú.
+  function setupBottomNav() {
     const visible = puedeGestionarTanques();
-    if (elements.modeSwitch) elements.modeSwitch.hidden = !visible;
-    if (!visible && state.mode === "tanques") switchMode("comandas");
-  }
-
-  function switchMode(mode) {
-    const esTanques = mode === "tanques" && puedeGestionarTanques();
-    state.mode = esTanques ? "tanques" : "comandas";
-    if (elements.primaryTabs) elements.primaryTabs.hidden = esTanques;
-    if (elements.tanksView) elements.tanksView.hidden = !esTanques;
-
-    if (esTanques) {
-      if (elements.menuView) elements.menuView.hidden = true;
-      if (elements.cartView) elements.cartView.hidden = true;
-      refreshTanks();
-    } else {
-      switchView(state.currentView || "menu");
-    }
-
-    $$("[data-mode]").forEach((button) => {
-      const active = button.dataset.mode === state.mode;
-      button.classList.toggle("is-active", active);
-      button.setAttribute("aria-selected", active ? "true" : "false");
-    });
+    if (elements.navTanksTab) elements.navTanksTab.hidden = !visible;
+    if (!visible && state.currentView === "tanks") switchView("menu");
   }
 
   function tankSemaphore(tank) {
@@ -1181,12 +1185,6 @@
     const pct = Number(tank?.porcentaje);
     if (estado !== "ACTIVO" || !Number.isFinite(ml) || ml <= 0) return "empty";
     return Number.isFinite(pct) && pct > 30 ? "ok" : "low";
-  }
-
-  function tankEstadoLabel(tone) {
-    if (tone === "empty") return "Agotado / cambio pendiente";
-    if (tone === "low") return "Nivel bajo";
-    return "Operativo";
   }
 
   async function refreshTanks() {
@@ -1207,32 +1205,52 @@
     elements.tankList.replaceChildren();
     state.tanks.forEach((tank) => {
       const tone = tankSemaphore(tank);
+      const pct = Number.isFinite(Number(tank.porcentaje))
+        ? Math.round(Number(tank.porcentaje))
+        : 0;
       const card = document.createElement("button");
       card.type = "button";
       card.className = "tank-card";
+      // Color REAL del sabor (hex de la mezcla) para la píldora y la barra.
+      card.style.setProperty("--flavor-color", normalizeColor(tank.color_hex));
 
+      // Fila superior: nombre limpio (flavorDisplayName) + píldora con el color real.
       const top = document.createElement("div");
       top.className = "tank-card-top";
       const name = document.createElement("strong");
       name.className = "tank-name";
-      name.textContent = `${toTitleCase(tank.sabor)} · T${tank.numero_tanque}`;
-      const dot = document.createElement("span");
-      dot.className = `tank-dot is-${tone}`;
-      dot.setAttribute("aria-hidden", "true");
-      top.append(name, dot);
+      name.textContent = `${flavorDisplayName(tank)} · T${tank.numero_tanque}`;
+      const pill = document.createElement("span");
+      pill.className = "tank-pill";
+      const pillDot = document.createElement("i");
+      pillDot.className = "tank-pill-dot";
+      pillDot.setAttribute("aria-hidden", "true");
+      pill.append(pillDot, document.createTextNode(`${pct}%`));
+      top.append(name, pill);
 
-      const meta = document.createElement("p");
-      meta.className = "tank-meta";
-      const pct = Number.isFinite(Number(tank.porcentaje))
-        ? Math.round(Number(tank.porcentaje))
-        : 0;
-      meta.textContent = `${Math.round(Number(tank.ml_esperados))} ml · ${pct}%`;
-
+      // Subtítulo limpio: licor(es) + máquina, con alerta discreta si aplica.
+      const metaRow = document.createElement("div");
+      metaRow.className = "tank-meta-row";
       const sub = document.createElement("small");
       sub.className = "tank-sub";
-      sub.textContent = `Máquina ${tank.maquina_id} · ${tankEstadoLabel(tone)}`;
+      sub.textContent = `${flavorLicorLabel(tank)} · Máquina ${tank.maquina_id}`;
+      metaRow.append(sub);
+      if (tone === "empty" || tone === "low") {
+        const alert = document.createElement("span");
+        alert.className = `tank-alert is-${tone}`;
+        alert.textContent = tone === "empty" ? "Agotado" : "Nivel bajo";
+        metaRow.append(alert);
+      }
 
-      card.append(top, meta, sub);
+      // Barra de nivel delgada tintada con el color del sabor.
+      const bar = document.createElement("span");
+      bar.className = "tank-level";
+      const fill = document.createElement("span");
+      fill.className = "tank-level-fill";
+      fill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+      bar.append(fill);
+
+      card.append(top, metaRow, bar);
       card.addEventListener("click", () => openTankSheet(tank));
       elements.tankList.append(card);
     });
@@ -1246,10 +1264,18 @@
     state.activeTank = tank;
     tankAction = "recarga";
     if (elements.tankDialogTitle) {
-      elements.tankDialogTitle.textContent = `${toTitleCase(tank.sabor)} · T${tank.numero_tanque}`;
+      elements.tankDialogTitle.replaceChildren();
+      const dot = document.createElement("span");
+      dot.className = "tank-title-dot";
+      dot.style.setProperty("--flavor-color", normalizeColor(tank.color_hex));
+      dot.setAttribute("aria-hidden", "true");
+      elements.tankDialogTitle.append(
+        dot,
+        document.createTextNode(`${flavorDisplayName(tank)} · T${tank.numero_tanque}`)
+      );
     }
     if (elements.tankDialogSubtitle) {
-      elements.tankDialogSubtitle.textContent = `Máquina ${tank.maquina_id} · ${Math.round(Number(tank.ml_esperados))} ml`;
+      elements.tankDialogSubtitle.textContent = `${flavorLicorLabel(tank)} · Máquina ${tank.maquina_id} · ${Math.round(Number(tank.ml_esperados))} ml`;
     }
     renderTankDialog();
     if (typeof elements.tankDialog.showModal === "function") elements.tankDialog.showModal();
@@ -1286,7 +1312,7 @@
   function renderRecargaStep(panel) {
     const hint = document.createElement("p");
     hint.className = "field-hint";
-    hint.textContent = "Recarga mínima 500 ml. Se descuenta de la bolsa en bodega.";
+    hint.textContent = "Recarga mínima 10 ml. Se descuenta de la bolsa en bodega.";
     panel.append(hint);
 
     const chips = document.createElement("div");
@@ -1305,8 +1331,8 @@
     field.className = "money-field";
     const input = document.createElement("input");
     input.type = "number";
-    input.min = "500";
-    input.step = "100";
+    input.min = "10";
+    input.step = "1";
     input.placeholder = "Otro valor (ml)";
     const unit = document.createElement("span");
     unit.className = "money-prefix";
@@ -1320,8 +1346,8 @@
     confirm.textContent = "Recargar";
     confirm.addEventListener("click", () => {
       const value = Math.round(Number(input.value));
-      if (!Number.isFinite(value) || value < 500) {
-        showToast("La recarga mínima es de 500 ml.", "error");
+      if (!Number.isFinite(value) || value < 10) {
+        showToast("La recarga mínima es de 10 ml.", "error");
         return;
       }
       submitRecarga(value);
@@ -1353,16 +1379,20 @@
           return;
         }
 
-        const select = document.createElement("select");
-        select.className = "tank-flavor-select";
-        opciones.forEach((m) => {
-          const option = document.createElement("option");
-          option.value = m.id;
-          option.textContent = `${toTitleCase(m.nombre)} · ${Math.round(Number(m.stock_ml))} ml`;
-          select.append(option);
-        });
-        panel.append(select);
+        // Búsqueda rápida de sabor (input compacto arriba de la lista).
+        const search = document.createElement("input");
+        search.type = "search";
+        search.className = "flavor-search";
+        search.placeholder = "Buscar sabor…";
+        search.autocomplete = "off";
+        panel.append(search);
 
+        // Lista scrolleable de tarjetas táctiles (estilo .flavor-option de Fase 3.1).
+        const list = document.createElement("div");
+        list.className = "flavor-picker";
+        panel.append(list);
+
+        // Mililitros iniciales (se autocompletan al elegir una tarjeta, editable).
         const label = document.createElement("label");
         label.className = "field-label-inline";
         label.textContent = "Mililitros iniciales";
@@ -1372,25 +1402,105 @@
         const mlInput = document.createElement("input");
         mlInput.type = "number";
         mlInput.min = "1";
-        mlInput.value = "6000";
-        mlField.append(mlInput);
+        mlInput.step = "1";
+        mlInput.placeholder = "ml";
+        const mlUnit = document.createElement("span");
+        mlUnit.className = "money-prefix";
+        mlUnit.textContent = "ml";
+        mlField.append(mlInput, mlUnit);
         panel.append(mlField);
+
+        let seleccionId = null;
+
+        const renderLista = () => {
+          const q = search.value.trim().toLocaleLowerCase("es");
+          // Orden inteligente: primero con stock (alfabético), al final las de 0 ml.
+          const ordenadas = [...opciones].sort((a, b) => {
+            const aSin = Number(a.stock_ml) > 0 ? 0 : 1;
+            const bSin = Number(b.stock_ml) > 0 ? 0 : 1;
+            if (aSin !== bSin) return aSin - bSin;
+            return flavorDisplayName(a).localeCompare(flavorDisplayName(b), "es");
+          });
+          list.replaceChildren();
+          ordenadas
+            .filter((m) => {
+              if (!q) return true;
+              return `${flavorDisplayName(m)} ${flavorLicorLabel(m)}`
+                .toLocaleLowerCase("es")
+                .includes(q);
+            })
+            .forEach((m) => {
+              const stock = Number(m.stock_ml) || 0;
+              const card = document.createElement("button");
+              card.type = "button";
+              card.className = "flavor-option flavor-picker-card";
+              card.disabled = stock <= 0; // 0 ml: atenuada y no seleccionable.
+              if (String(seleccionId) === String(m.id)) card.classList.add("is-selected");
+
+              // Izquierda: radio visual limpio.
+              const radio = document.createElement("span");
+              radio.className = "flavor-radio";
+              radio.setAttribute("aria-hidden", "true");
+
+              // Centro: nombre limpio + licor y capacidad de bolsa.
+              const copy = document.createElement("span");
+              copy.className = "flavor-copy";
+              const name = document.createElement("strong");
+              name.className = "flavor-name";
+              name.textContent = flavorDisplayName(m);
+              const sub = document.createElement("small");
+              sub.className = "flavor-licor";
+              sub.textContent = `${flavorLicorLabel(m)} · ${formatCapacityL(m.capacidad_bolsa_ml)}`;
+              copy.append(name, sub);
+
+              // Derecha: píldora con el color del sabor + stock en bodega.
+              const avail = document.createElement("span");
+              avail.className = "flavor-avail";
+              if (stock <= 0) {
+                avail.classList.add("is-nostock");
+                avail.textContent = "Sin stock";
+              } else {
+                avail.style.setProperty("--flavor-color", normalizeColor(m.color_hex));
+                const dot = document.createElement("i");
+                dot.className = "flavor-avail-dot";
+                dot.setAttribute("aria-hidden", "true");
+                avail.append(dot, document.createTextNode(formatStockMl(stock)));
+              }
+
+              card.append(radio, copy, avail);
+              card.addEventListener("click", () => {
+                if (stock <= 0) return;
+                seleccionId = m.id;
+                // Autocompleta con la capacidad estándar (o el stock si es parcial).
+                const cap = Number(m.capacidad_bolsa_ml) || stock;
+                mlInput.value = String(Math.max(1, Math.round(Math.min(cap, stock))));
+                renderLista();
+              });
+              list.append(card);
+            });
+        };
+        search.addEventListener("input", renderLista);
+        renderLista();
 
         const review = document.createElement("button");
         review.type = "button";
         review.className = "button button-primary button-block";
         review.textContent = "Revisar cambio";
         review.addEventListener("click", () => {
+          if (seleccionId == null) {
+            showToast("Selecciona el nuevo sabor.", "error");
+            return;
+          }
           const ml = Math.round(Number(mlInput.value));
           if (!Number.isFinite(ml) || ml <= 0) {
             showToast("Indica mililitros iniciales válidos.", "error");
             return;
           }
-          const elegida = state.mezclas.find((m) => String(m.id) === String(select.value));
+          const elegida = state.mezclas.find((m) => String(m.id) === String(seleccionId));
           payload = {
-            mezcla_id: Number(select.value),
+            mezcla_id: Number(seleccionId),
             ml_iniciales: ml,
-            nombre: toTitleCase(elegida?.nombre ?? "nuevo sabor")
+            nombre: flavorDisplayName(elegida ?? { nombre: "nuevo sabor" })
           };
           confirmando = true;
           draw();
@@ -1401,7 +1511,7 @@
 
       const resumen = document.createElement("p");
       resumen.className = "confirm-summary";
-      resumen.textContent = `Cambiar T${actual.numero_tanque} de "${toTitleCase(actual.sabor)}" a "${payload.nombre}" con ${payload.ml_iniciales} ml.`;
+      resumen.textContent = `Cambiar T${actual.numero_tanque} de "${flavorDisplayName(actual)}" a "${payload.nombre}" con ${payload.ml_iniciales} ml.`;
       panel.append(resumen);
 
       const ok = document.createElement("button");
@@ -1579,7 +1689,6 @@
   }
 
   function bindEvents() {
-    $$("[data-view]").forEach(button => button.addEventListener("click", () => switchView(button.dataset.view)));
     elements.productSearch.addEventListener("input", event => {
       state.query = event.target.value;
       renderProducts();
@@ -1587,15 +1696,15 @@
     elements.refreshButton.addEventListener("click", async () => {
       try {
         await loadMenu();
-        if (state.mode === "tanques") await refreshTanks();
+        if (state.currentView === "tanks") await refreshTanks();
         showToast("Menú actualizado.");
       } catch (error) {
         showToast(error.message, "error");
       }
     });
-    // Fase 3.3 — switch Comandas | Tanques + bottom sheet de tanque.
-    $$("[data-mode]").forEach((button) =>
-      button.addEventListener("click", () => switchMode(button.dataset.mode))
+    // Fase 3.3 — barra inferior de navegación (Menú | Comanda | Tanques).
+    $$("[data-nav]").forEach((button) =>
+      button.addEventListener("click", () => switchView(button.dataset.nav))
     );
     if (elements.closeTankDialog) {
       elements.closeTankDialog.addEventListener("click", () => elements.tankDialog.close());
@@ -1678,7 +1787,7 @@
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") {
         refrescarCatalogo();
-        if (state.mode === "tanques") refreshTanks();
+        if (state.currentView === "tanks") refreshTanks();
       }
     });
   }

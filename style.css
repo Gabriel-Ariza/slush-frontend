@@ -26,7 +26,7 @@ button, input, textarea { font: inherit; }
 button { cursor: pointer; }
 button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid rgba(36, 91, 70, .25); outline-offset: 2px; }
 [hidden] { display: none !important; }
-.app-shell { width: min(100%, 760px); min-height: 100dvh; margin: 0 auto; padding: 0 22px calc(28px + env(safe-area-inset-bottom)); }
+.app-shell { width: min(100%, 760px); min-height: 100dvh; margin: 0 auto; padding: 0 22px calc(96px + env(safe-area-inset-bottom)); }
 .app-header { height: 76px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); }
 .brand { display: inline-flex; align-items: center; gap: 11px; text-decoration: none; color: inherit; }
 .brand-mark { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 12px; background: var(--brand); color: white; font: 800 20px Manrope, sans-serif; }
@@ -34,7 +34,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .brand-copy strong { font: 800 16px Manrope, sans-serif; letter-spacing: -.4px; }
 .brand-copy small { color: var(--muted); font-size: 9px; font-weight: 700; letter-spacing: 1.25px; }
 .header-right { display: flex; align-items: center; gap: 12px; }
-.staff-chip { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.staff-chip { display: flex; align-items: center; gap: 7px; min-width: 0; max-width: 46vw; color: var(--muted); font-size: 12px; font-weight: 600; }
+#staff-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status-dot, .service-indicator-dot { width: 7px; height: 7px; border-radius: 50%; background: #4d9b70; }
 .icon-button { width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); }
 .icon-button svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -53,11 +54,7 @@ h1 { margin-bottom: 5px; font-size: clamp(26px, 6vw, 34px); line-height: 1.15; }
 .state-panel .button { margin-top: 20px; }
 .loader { width: 27px; height: 27px; border: 2px solid var(--line); border-top-color: var(--brand); border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.primary-tabs { display: flex; gap: 7px; padding: 5px; background: #e9ede8; border-radius: 14px; margin-bottom: 27px; }
-.tab-button { flex: 1; min-height: 42px; display: flex; justify-content: center; align-items: center; gap: 8px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 700; }
-.tab-button.is-active { background: var(--surface); color: var(--ink); box-shadow: 0 2px 8px rgba(30,45,36,.07); }
-.tab-count { min-width: 20px; height: 20px; display: inline-grid; place-items: center; padding: 0 5px; border-radius: 20px; background: var(--surface-soft); font-size: 10px; }
-.tab-button.is-active .tab-count { background: var(--brand-soft); color: var(--brand); }
+/* Fase 3.3 — la navegación superior se movió a la barra inferior (.bottom-nav). */
 .section-heading { display: flex; justify-content: space-between; align-items: end; gap: 12px; margin-bottom: 16px; }
 .section-heading h2 { margin: 0; font-size: 22px; }
 .updated-label { color: var(--muted); font-size: 11px; }
@@ -221,21 +218,23 @@ textarea::placeholder, input::placeholder { color: #a3aca5; }
 /* ------------------------------------------------------------------ */
 /* Fase 3.3 — Vista Tanques (visible solo para ADMIN/SUPER_ADMIN) */
 /* ------------------------------------------------------------------ */
-.mode-switch { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 30px; background: #eef1ec; }
-.mode-option { min-height: 32px; padding: 0 13px; border: 0; border-radius: 30px; background: transparent; color: var(--muted); font-size: 11px; font-weight: 800; }
-.mode-option.is-active { background: var(--surface); color: var(--brand); box-shadow: 0 2px 8px rgba(30,45,36,.08); }
+/* Fase 3.3 — el switch de cabecera Comandas|Tanques se reemplazó por la barra inferior. */
 .tank-list { display: grid; gap: 11px; }
 .tank-card { min-height: 84px; display: flex; flex-direction: column; gap: 6px; padding: 15px 16px; border: 1px solid var(--line); border-radius: 15px; background: var(--surface); text-align: left; transition: border-color .15s, transform .15s; }
 .tank-card:active { transform: scale(.99); }
 .tank-card:hover { border-color: #b8c9bd; }
 .tank-card-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .tank-name { font: 700 14px/1.3 Manrope, sans-serif; }
-.tank-dot { width: 11px; height: 11px; border-radius: 50%; flex: 0 0 auto; }
-.tank-dot.is-ok { background: #4d9b70; }
-.tank-dot.is-low { background: var(--accent); }
-.tank-dot.is-empty { background: var(--danger); }
-.tank-meta { margin: 0; color: var(--brand); font-size: 13px; font-weight: 800; }
+/* Píldora tintada con el color real del sabor + barra de nivel (UX Fase 3.3). */
+.tank-pill { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; padding: 4px 10px; border-radius: 999px; font: 700 12px Manrope, sans-serif; white-space: nowrap; background-color: color-mix(in srgb, var(--flavor-color, var(--brand)) 14%, #FFFFFF); color: color-mix(in srgb, var(--flavor-color, var(--brand)) 72%, #111827); }
+.tank-pill-dot { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background-color: var(--flavor-color, var(--brand)); }
+.tank-meta-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .tank-sub { color: var(--muted); font-size: 10px; }
+.tank-level { display: block; width: 100%; height: 6px; border-radius: 999px; background: #eef0ed; overflow: hidden; }
+.tank-level-fill { display: block; height: 100%; border-radius: 999px; background: var(--flavor-color, var(--brand)); transition: width .2s ease; }
+.tank-alert { flex-shrink: 0; padding: 3px 9px; border-radius: 999px; font: 700 10px Manrope, sans-serif; white-space: nowrap; }
+.tank-alert.is-low { background: #FEF3C7; color: #B45309; }
+.tank-alert.is-empty { background: #f6e3e1; color: var(--danger); }
 .tank-action-tabs { display: flex; gap: 6px; padding: 16px 0 4px; }
 .tank-action-tab { flex: 1; min-height: 42px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); color: var(--muted); font-size: 12px; font-weight: 800; }
 .tank-action-tab.is-active { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); }
@@ -243,7 +242,28 @@ textarea::placeholder, input::placeholder { color: #a3aca5; }
 .recarga-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .tank-manual-row { display: flex; align-items: center; gap: 9px; }
 .tank-manual-row .money-field { flex: 1; min-width: 0; }
-.tank-flavor-select { height: 46px; padding: 0 11px; border: 1px solid var(--line); border-radius: 11px; background: #fbfcfa; color: var(--ink); font-size: 12px; font-weight: 700; }
 .field-label-inline { color: var(--ink); font-size: 12px; font-weight: 700; }
+/* Selector moderno de "Cambiar sabor" (sin <select> nativo): búsqueda + tarjetas. */
+.flavor-search { width: 100%; height: 46px; padding: 0 14px; border: 1px solid var(--line); border-radius: 11px; background: #fbfcfa; color: var(--ink); font-size: 13px; }
+.flavor-search:focus { border-color: var(--brand); outline: none; }
+.flavor-picker { display: flex; flex-direction: column; gap: 8px; max-height: 240px; overflow-y: auto; margin-top: 10px; padding: 2px; }
+.flavor-picker-card { width: 100%; text-align: left; }
+.flavor-picker-card.is-selected { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 6%, #FFFFFF); }
+.flavor-picker-card.is-selected .flavor-radio { border-color: var(--brand); }
+.flavor-picker-card.is-selected .flavor-radio::after { transform: scale(1); }
+.flavor-picker-card:disabled { opacity: .6; cursor: not-allowed; }
+.flavor-avail.is-nostock { background-color: #F1F3F0; color: #78827c; }
+.tank-title-dot { display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; background: var(--flavor-color, var(--brand)); vertical-align: middle; }
 .confirm-summary { margin: 0; padding: 13px 14px; border: 1px solid var(--brand); border-radius: 12px; background: var(--brand-soft); color: var(--ink); font-size: 12.5px; line-height: 1.5; }
+/* ------------------------------------------------------------------ */
+/* Fase 3.3 — Barra de navegación inferior fija (Menú | Comanda | Tanques) */
+/* ------------------------------------------------------------------ */
+.bottom-nav { position: fixed; right: 0; bottom: 0; left: 0; z-index: 900; background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -6px 20px rgba(31, 48, 39, .06); padding-bottom: env(safe-area-inset-bottom); }
+.bottom-nav-inner { width: min(100%, 760px); margin: 0 auto; display: flex; }
+.bottom-nav-tab { flex: 1; min-height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 7px 4px; border: 0; background: transparent; color: var(--muted); font-size: 11px; font-weight: 700; }
+.bottom-nav-tab.is-active { color: var(--brand); }
+.bottom-nav-icon { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.bottom-nav-label { font-size: 11px; font-weight: 700; }
+.bottom-nav-icon-wrap { position: relative; display: inline-flex; }
+.bottom-nav-badge { position: absolute; top: -6px; right: -10px; min-width: 17px; height: 17px; display: inline-grid; place-items: center; padding: 0 4px; border-radius: 999px; background: var(--brand); color: #fff; font-size: 10px; font-weight: 800; }
 

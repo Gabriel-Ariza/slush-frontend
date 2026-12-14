@@ -22,10 +22,6 @@
           <small>OPERACIÓN · SALÓN</small>
         </span>
       </a>
-      <div class="mode-switch" id="mode-switch" role="tablist" aria-label="Modo de operación" hidden>
-        <button class="mode-option is-active" type="button" data-mode="comandas" role="tab" aria-selected="true">Comandas</button>
-        <button class="mode-option" type="button" data-mode="tanques" role="tab" aria-selected="false">Tanques</button>
-      </div>
       <div class="header-right">
         <div class="staff-chip" id="staff-chip" hidden>
           <span class="status-dot"></span>
@@ -57,15 +53,6 @@
       </section>
 
       <section id="app-content" hidden>
-        <nav class="primary-tabs" aria-label="Secciones del pedido">
-          <button class="tab-button is-active" type="button" data-view="menu" aria-current="page">
-            Menú <span class="tab-count" id="menu-count">0</span>
-          </button>
-          <button class="tab-button" type="button" data-view="cart">
-            Comanda <span class="tab-count" id="cart-count">0</span>
-          </button>
-        </nav>
-
         <section id="menu-view" class="view-section">
           <div class="section-heading">
             <div>
@@ -198,6 +185,26 @@
             <p>No hay cargas ACTIVO en este momento.</p>
           </div>
         </section>
+
+        <nav class="bottom-nav" id="bottom-nav" aria-label="Navegación principal">
+          <div class="bottom-nav-inner">
+            <button class="bottom-nav-tab is-active" type="button" data-nav="menu" aria-current="page">
+              <svg class="bottom-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+              <span class="bottom-nav-label">Menú</span>
+            </button>
+            <button class="bottom-nav-tab" type="button" data-nav="cart">
+              <span class="bottom-nav-icon-wrap">
+                <svg class="bottom-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg>
+                <span class="bottom-nav-badge" id="cart-count" hidden>0</span>
+              </span>
+              <span class="bottom-nav-label">Comanda</span>
+            </button>
+            <button class="bottom-nav-tab" type="button" data-nav="tanks" id="nav-tanks-tab" hidden>
+              <svg class="bottom-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/></svg>
+              <span class="bottom-nav-label">Tanques</span>
+            </button>
+          </div>
+        </nav>
       </section>
     </main>
 
