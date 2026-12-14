@@ -8,7 +8,9 @@
     endpoints: Object.freeze({
       authenticate: "/api/v1/auth/telegram",
       bootstrap: "/api/v1/catalog/bootstrap",
-      orders: "/api/v1/orders"
+      orders: "/api/v1/orders",
+      tanks: "/api/v1/inventory/tanques/activos",
+      mezclas: "/api/v1/inventory/mezclas"
     }),
     requestTimeoutMs: 15000,
     maxQuantityPerLine: 30,
@@ -42,7 +44,13 @@
     modalQuantity: 1,
     paymentMethod: "EFECTIVO",
     paymentMethods: [],
-    submitting: false
+    submitting: false,
+    // Fase 3.3 — vista Tanques (solo ADMIN/SUPER_ADMIN).
+    mode: "comandas",
+    currentView: "menu",
+    tanks: [],
+    mezclas: [],
+    activeTank: null
   };
 
   const $ = (selector, root = document) => root.querySelector(selector);
@@ -98,7 +106,19 @@
     quantityValue: $("#quantity-value"),
     quantityAvail: $("#quantity-avail"),
     saveProduct: $("#save-product"),
-    toastRegion: $("#toast-region")
+    toastRegion: $("#toast-region"),
+    // Fase 3.3 — vista Tanques.
+    modeSwitch: $("#mode-switch"),
+    primaryTabs: $(".primary-tabs"),
+    tanksView: $("#tanks-view"),
+    tankList: $("#tank-list"),
+    tanksEmpty: $("#tanks-empty"),
+    tanksUpdated: $("#tanks-updated"),
+    tankDialog: $("#tank-dialog"),
+    tankDialogTitle: $("#tank-dialog-title"),
+    tankDialogSubtitle: $("#tank-dialog-subtitle"),
+    tankDialogBody: $("#tank-dialog-body"),
+    closeTankDialog: $("#close-tank-dialog")
   };
 
   class ApiError extends Error {
@@ -174,6 +194,36 @@
         method: "POST",
         headers: { "Idempotency-Key": idempotencyKey },
         body: JSON.stringify(payload)
+      });
+    }
+
+    // Fase 3.3 — Tanques en vivo (roles ADMIN/SUPER_ADMIN).
+    loadTanks() {
+      return this.request(CONFIG.endpoints.tanks, { method: "GET" });
+    }
+
+    loadMezclas() {
+      return this.request(CONFIG.endpoints.mezclas, { method: "GET" });
+    }
+
+    recargarTanque(tanqueId, body) {
+      return this.request(`/api/v1/inventory/tanques/${tanqueId}/recargar`, {
+        method: "POST",
+        body: JSON.stringify(body)
+      });
+    }
+
+    cambiarSaborTanque(tanqueId, body) {
+      return this.request(`/api/v1/inventory/tanques/${tanqueId}/cambiar-sabor`, {
+        method: "POST",
+        body: JSON.stringify(body)
+      });
+    }
+
+    cerrarTanque(tanqueId, body) {
+      return this.request(`/api/v1/inventory/tanques/${tanqueId}/cerrar`, {
+        method: "POST",
+        body: JSON.stringify(body)
       });
     }
   }
@@ -898,6 +948,7 @@
 
   function switchView(view) {
     const isCart = view === "cart";
+    state.currentView = isCart ? "cart" : "menu";
     elements.menuView.hidden = isCart;
     elements.cartView.hidden = !isCart;
     $$("[data-view]").forEach(button => {
@@ -1060,6 +1111,7 @@
     elements.authState.hidden = true;
     elements.appContent.hidden = false;
     setServiceStatus("Menú actualizado");
+    setupModeSwitch();
   }
 
   async function loadMenu() {
@@ -1082,6 +1134,407 @@
       await loadMenu();
     } catch (error) {
       // Best-effort: si falla, la vista conserva el último catálogo conocido.
+    }
+  }
+
+  // --------------------------------------------------------------------- //
+  // Fase 3.3 — Vista Tanques (exclusiva de ADMIN/SUPER_ADMIN).
+  // --------------------------------------------------------------------- //
+  const ROLES_TANQUES = Object.freeze(["ADMIN", "SUPER_ADMIN"]);
+
+  function puedeGestionarTanques() {
+    const rol = String(state.user?.rol ?? "").toUpperCase();
+    return ROLES_TANQUES.includes(rol);
+  }
+
+  // Muestra el switch solo para admins; si deja de serlo, vuelve a Comandas.
+  function setupModeSwitch() {
+    const visible = puedeGestionarTanques();
+    if (elements.modeSwitch) elements.modeSwitch.hidden = !visible;
+    if (!visible && state.mode === "tanques") switchMode("comandas");
+  }
+
+  function switchMode(mode) {
+    const esTanques = mode === "tanques" && puedeGestionarTanques();
+    state.mode = esTanques ? "tanques" : "comandas";
+    if (elements.primaryTabs) elements.primaryTabs.hidden = esTanques;
+    if (elements.tanksView) elements.tanksView.hidden = !esTanques;
+
+    if (esTanques) {
+      if (elements.menuView) elements.menuView.hidden = true;
+      if (elements.cartView) elements.cartView.hidden = true;
+      refreshTanks();
+    } else {
+      switchView(state.currentView || "menu");
+    }
+
+    $$("[data-mode]").forEach((button) => {
+      const active = button.dataset.mode === state.mode;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-selected", active ? "true" : "false");
+    });
+  }
+
+  function tankSemaphore(tank) {
+    const estado = String(tank?.estado ?? "").toUpperCase();
+    const ml = Number(tank?.ml_esperados);
+    const pct = Number(tank?.porcentaje);
+    if (estado !== "ACTIVO" || !Number.isFinite(ml) || ml <= 0) return "empty";
+    return Number.isFinite(pct) && pct > 30 ? "ok" : "low";
+  }
+
+  function tankEstadoLabel(tone) {
+    if (tone === "empty") return "Agotado / cambio pendiente";
+    if (tone === "low") return "Nivel bajo";
+    return "Operativo";
+  }
+
+  async function refreshTanks() {
+    if (elements.tanksUpdated) elements.tanksUpdated.textContent = "Actualizando…";
+    try {
+      const [tanks, mezclas] = await Promise.all([api.loadTanks(), api.loadMezclas()]);
+      state.tanks = Array.isArray(tanks) ? tanks : [];
+      state.mezclas = Array.isArray(mezclas) ? mezclas : [];
+      renderTanks();
+      if (elements.tanksUpdated) elements.tanksUpdated.textContent = "En vivo";
+    } catch (error) {
+      showToast(error.message || "No se pudieron cargar los tanques.", "error");
+    }
+  }
+
+  function renderTanks() {
+    if (!elements.tankList) return;
+    elements.tankList.replaceChildren();
+    state.tanks.forEach((tank) => {
+      const tone = tankSemaphore(tank);
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "tank-card";
+
+      const top = document.createElement("div");
+      top.className = "tank-card-top";
+      const name = document.createElement("strong");
+      name.className = "tank-name";
+      name.textContent = `${toTitleCase(tank.sabor)} · T${tank.numero_tanque}`;
+      const dot = document.createElement("span");
+      dot.className = `tank-dot is-${tone}`;
+      dot.setAttribute("aria-hidden", "true");
+      top.append(name, dot);
+
+      const meta = document.createElement("p");
+      meta.className = "tank-meta";
+      const pct = Number.isFinite(Number(tank.porcentaje))
+        ? Math.round(Number(tank.porcentaje))
+        : 0;
+      meta.textContent = `${Math.round(Number(tank.ml_esperados))} ml · ${pct}%`;
+
+      const sub = document.createElement("small");
+      sub.className = "tank-sub";
+      sub.textContent = `Máquina ${tank.maquina_id} · ${tankEstadoLabel(tone)}`;
+
+      card.append(top, meta, sub);
+      card.addEventListener("click", () => openTankSheet(tank));
+      elements.tankList.append(card);
+    });
+    elements.tanksEmpty.hidden = state.tanks.length > 0;
+    elements.tankList.hidden = state.tanks.length === 0;
+  }
+
+  let tankAction = "recarga";
+
+  function openTankSheet(tank) {
+    state.activeTank = tank;
+    tankAction = "recarga";
+    if (elements.tankDialogTitle) {
+      elements.tankDialogTitle.textContent = `${toTitleCase(tank.sabor)} · T${tank.numero_tanque}`;
+    }
+    if (elements.tankDialogSubtitle) {
+      elements.tankDialogSubtitle.textContent = `Máquina ${tank.maquina_id} · ${Math.round(Number(tank.ml_esperados))} ml`;
+    }
+    renderTankDialog();
+    if (typeof elements.tankDialog.showModal === "function") elements.tankDialog.showModal();
+  }
+
+  function renderTankDialog() {
+    const body = elements.tankDialogBody;
+    if (!body) return;
+    body.replaceChildren();
+
+    const tabs = document.createElement("div");
+    tabs.className = "tank-action-tabs";
+    [["recarga", "Recargar"], ["sabor", "Cambiar sabor"], ["cierre", "Cerrar"]].forEach(([key, label]) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = `tank-action-tab${tankAction === key ? " is-active" : ""}`;
+      button.textContent = label;
+      button.addEventListener("click", () => {
+        tankAction = key;
+        renderTankDialog();
+      });
+      tabs.append(button);
+    });
+    body.append(tabs);
+
+    const panel = document.createElement("div");
+    panel.className = "tank-action-body";
+    if (tankAction === "recarga") renderRecargaStep(panel);
+    else if (tankAction === "sabor") renderCambioSaborStep(panel);
+    else renderCierreStep(panel);
+    body.append(panel);
+  }
+
+  function renderRecargaStep(panel) {
+    const hint = document.createElement("p");
+    hint.className = "field-hint";
+    hint.textContent = "Recarga mínima 500 ml. Se descuenta de la bolsa en bodega.";
+    panel.append(hint);
+
+    const chips = document.createElement("div");
+    chips.className = "recarga-chips";
+    [500, 1000, 2000, 3000].forEach((ml) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "fee-chip";
+      chip.textContent = `${ml} ml`;
+      chip.addEventListener("click", () => submitRecarga(ml));
+      chips.append(chip);
+    });
+    panel.append(chips);
+
+    const field = document.createElement("div");
+    field.className = "money-field";
+    const input = document.createElement("input");
+    input.type = "number";
+    input.min = "500";
+    input.step = "100";
+    input.placeholder = "Otro valor (ml)";
+    const unit = document.createElement("span");
+    unit.className = "money-prefix";
+    unit.textContent = "ml";
+    field.append(input, unit);
+    panel.append(field);
+
+    const confirm = document.createElement("button");
+    confirm.type = "button";
+    confirm.className = "button button-primary button-block";
+    confirm.textContent = "Recargar";
+    confirm.addEventListener("click", () => {
+      const value = Math.round(Number(input.value));
+      if (!Number.isFinite(value) || value < 500) {
+        showToast("La recarga mínima es de 500 ml.", "error");
+        return;
+      }
+      submitRecarga(value);
+    });
+    panel.append(confirm);
+  }
+
+  function renderCambioSaborStep(panel) {
+    const actual = state.activeTank;
+    let confirmando = false;
+    let payload = null;
+
+    const draw = () => {
+      panel.replaceChildren();
+      if (!confirmando) {
+        const hint = document.createElement("p");
+        hint.className = "field-hint";
+        hint.textContent = "El sabor actual pasa a CERRADO y se carga el nuevo sabor.";
+        panel.append(hint);
+
+        const opciones = state.mezclas.filter(
+          (m) => !m.archivada && String(m.id) !== String(actual.mezcla_id)
+        );
+        if (!opciones.length) {
+          const empty = document.createElement("p");
+          empty.className = "field-hint";
+          empty.textContent = "No hay otras bolsas de mezcla disponibles.";
+          panel.append(empty);
+          return;
+        }
+
+        const select = document.createElement("select");
+        select.className = "tank-flavor-select";
+        opciones.forEach((m) => {
+          const option = document.createElement("option");
+          option.value = m.id;
+          option.textContent = `${toTitleCase(m.nombre)} · ${Math.round(Number(m.stock_ml))} ml`;
+          select.append(option);
+        });
+        panel.append(select);
+
+        const label = document.createElement("label");
+        label.className = "field-label-inline";
+        label.textContent = "Mililitros iniciales";
+        panel.append(label);
+        const mlField = document.createElement("div");
+        mlField.className = "money-field";
+        const mlInput = document.createElement("input");
+        mlInput.type = "number";
+        mlInput.min = "1";
+        mlInput.value = "6000";
+        mlField.append(mlInput);
+        panel.append(mlField);
+
+        const review = document.createElement("button");
+        review.type = "button";
+        review.className = "button button-primary button-block";
+        review.textContent = "Revisar cambio";
+        review.addEventListener("click", () => {
+          const ml = Math.round(Number(mlInput.value));
+          if (!Number.isFinite(ml) || ml <= 0) {
+            showToast("Indica mililitros iniciales válidos.", "error");
+            return;
+          }
+          const elegida = state.mezclas.find((m) => String(m.id) === String(select.value));
+          payload = {
+            mezcla_id: Number(select.value),
+            ml_iniciales: ml,
+            nombre: toTitleCase(elegida?.nombre ?? "nuevo sabor")
+          };
+          confirmando = true;
+          draw();
+        });
+        panel.append(review);
+        return;
+      }
+
+      const resumen = document.createElement("p");
+      resumen.className = "confirm-summary";
+      resumen.textContent = `Cambiar T${actual.numero_tanque} de "${toTitleCase(actual.sabor)}" a "${payload.nombre}" con ${payload.ml_iniciales} ml.`;
+      panel.append(resumen);
+
+      const ok = document.createElement("button");
+      ok.type = "button";
+      ok.className = "button button-primary button-block";
+      ok.textContent = "✅ Confirmar";
+      ok.addEventListener("click", () => submitCambioSabor(payload));
+      panel.append(ok);
+
+      const no = document.createElement("button");
+      no.type = "button";
+      no.className = "button button-secondary button-block";
+      no.textContent = "Cancelar";
+      no.addEventListener("click", () => {
+        confirmando = false;
+        draw();
+      });
+      panel.append(no);
+    };
+    draw();
+  }
+
+  function renderCierreStep(panel) {
+    const actual = state.activeTank;
+    let confirmando = false;
+    let mlCierre = Math.round(Number(actual.ml_esperados));
+
+    const draw = () => {
+      panel.replaceChildren();
+      if (!confirmando) {
+        const hint = document.createElement("p");
+        hint.className = "field-hint";
+        hint.textContent = "Lectura del balde medidor para auditar el cierre.";
+        panel.append(hint);
+        const field = document.createElement("div");
+        field.className = "money-field";
+        const input = document.createElement("input");
+        input.type = "number";
+        input.min = "0";
+        input.value = String(mlCierre);
+        const unit = document.createElement("span");
+        unit.className = "money-prefix";
+        unit.textContent = "ml";
+        field.append(input, unit);
+        panel.append(field);
+
+        const review = document.createElement("button");
+        review.type = "button";
+        review.className = "button button-primary button-block";
+        review.textContent = "Revisar cierre";
+        review.addEventListener("click", () => {
+          const value = Math.round(Number(input.value));
+          if (!Number.isFinite(value) || value < 0) {
+            showToast("Indica mililitros del balde válidos.", "error");
+            return;
+          }
+          mlCierre = value;
+          confirmando = true;
+          draw();
+        });
+        panel.append(review);
+        return;
+      }
+
+      const resumen = document.createElement("p");
+      resumen.className = "confirm-summary";
+      resumen.textContent = `Cerrar T${actual.numero_tanque} con ${mlCierre} ml en el balde. El resultado se audita (merma si aplica).`;
+      panel.append(resumen);
+
+      const ok = document.createElement("button");
+      ok.type = "button";
+      ok.className = "button button-primary button-block";
+      ok.textContent = "✅ Confirmar";
+      ok.addEventListener("click", () => submitCierre(mlCierre));
+      panel.append(ok);
+
+      const no = document.createElement("button");
+      no.type = "button";
+      no.className = "button button-secondary button-block";
+      no.textContent = "Cancelar";
+      no.addEventListener("click", () => {
+        confirmando = false;
+        draw();
+      });
+      panel.append(no);
+    };
+    draw();
+  }
+
+  async function afterTankAction() {
+    // Refresca la vista Tanques y el catálogo: la pestaña Comandas queda sincronizada.
+    await Promise.all([refreshTanks(), refrescarCatalogo({ forzar: true })]);
+  }
+
+  async function submitRecarga(ml) {
+    const tank = state.activeTank;
+    if (!tank) return;
+    try {
+      await api.recargarTanque(tank.id, { ml_agregados: String(ml) });
+      elements.tankDialog.close();
+      showToast(`Recarga de ${ml} ml registrada.`);
+      await afterTankAction();
+    } catch (error) {
+      showToast(error.message || "No se pudo recargar el tanque.", "error");
+    }
+  }
+
+  async function submitCambioSabor(payload) {
+    const tank = state.activeTank;
+    if (!tank) return;
+    try {
+      await api.cambiarSaborTanque(tank.id, {
+        mezcla_id: payload.mezcla_id,
+        ml_iniciales: String(payload.ml_iniciales)
+      });
+      elements.tankDialog.close();
+      showToast("Sabor cambiado en vivo.");
+      await afterTankAction();
+    } catch (error) {
+      showToast(error.message || "No se pudo cambiar el sabor.", "error");
+    }
+  }
+
+  async function submitCierre(ml) {
+    const tank = state.activeTank;
+    if (!tank) return;
+    try {
+      await api.cerrarTanque(tank.id, { ml_cierre_balde: String(ml) });
+      elements.tankDialog.close();
+      showToast("Tanque cerrado y auditado.");
+      await afterTankAction();
+    } catch (error) {
+      showToast(error.message || "No se pudo cerrar el tanque.", "error");
     }
   }
 
@@ -1134,11 +1587,24 @@
     elements.refreshButton.addEventListener("click", async () => {
       try {
         await loadMenu();
+        if (state.mode === "tanques") await refreshTanks();
         showToast("Menú actualizado.");
       } catch (error) {
         showToast(error.message, "error");
       }
     });
+    // Fase 3.3 — switch Comandas | Tanques + bottom sheet de tanque.
+    $$("[data-mode]").forEach((button) =>
+      button.addEventListener("click", () => switchMode(button.dataset.mode))
+    );
+    if (elements.closeTankDialog) {
+      elements.closeTankDialog.addEventListener("click", () => elements.tankDialog.close());
+    }
+    if (elements.tankDialog) {
+      elements.tankDialog.addEventListener("click", (event) => {
+        if (event.target === elements.tankDialog) elements.tankDialog.close();
+      });
+    }
     $("#back-to-menu").addEventListener("click", () => switchView("menu"));
     $("#empty-add-products").addEventListener("click", () => switchView("menu"));
     $("#close-product-dialog").addEventListener("click", () => elements.dialog.close());
@@ -1210,7 +1676,10 @@
     // Sincronización multi-celular: al volver el foco a la app, recarga el catálogo
     // en silencio (con cooldown mínimo de 15 s para evitar llamadas repetidas).
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") refrescarCatalogo();
+      if (document.visibilityState === "visible") {
+        refrescarCatalogo();
+        if (state.mode === "tanques") refreshTanks();
+      }
     });
   }
 

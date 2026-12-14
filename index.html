@@ -22,6 +22,10 @@
           <small>OPERACIÓN · SALÓN</small>
         </span>
       </a>
+      <div class="mode-switch" id="mode-switch" role="tablist" aria-label="Modo de operación" hidden>
+        <button class="mode-option is-active" type="button" data-mode="comandas" role="tab" aria-selected="true">Comandas</button>
+        <button class="mode-option" type="button" data-mode="tanques" role="tab" aria-selected="false">Tanques</button>
+      </div>
       <div class="header-right">
         <div class="staff-chip" id="staff-chip" hidden>
           <span class="status-dot"></span>
@@ -178,6 +182,22 @@
             <p class="submit-hint">Revisa sabores y cantidades antes de enviar.</p>
           </aside>
         </section>
+
+        <section id="tanks-view" class="view-section" hidden>
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">CONTROL EN VIVO</p>
+              <h2>Tanques</h2>
+            </div>
+            <span class="updated-label" id="tanks-updated">Estado actual</span>
+          </div>
+          <div id="tank-list" class="tank-list" aria-live="polite"></div>
+          <div id="tanks-empty" class="empty-state" hidden>
+            <span class="empty-icon">🛢️</span>
+            <h3>Sin tanques activos</h3>
+            <p>No hay cargas ACTIVO en este momento.</p>
+          </div>
+        </section>
       </section>
     </main>
 
@@ -236,6 +256,21 @@
         <button class="button button-primary button-block" id="save-product" type="button">Agregar a comanda</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="tank-dialog" class="product-dialog" aria-labelledby="tank-dialog-title">
+    <div class="dialog-form">
+      <div class="dialog-handle"></div>
+      <div class="dialog-header">
+        <div>
+          <p class="eyebrow">GESTIÓN DE TANQUE</p>
+          <h2 id="tank-dialog-title">Tanque</h2>
+          <p class="dialog-description" id="tank-dialog-subtitle"></p>
+        </div>
+        <button class="icon-button dialog-close" type="button" id="close-tank-dialog" aria-label="Cerrar">×</button>
+      </div>
+      <div class="dialog-scroll" id="tank-dialog-body"></div>
+    </div>
   </dialog>
 
   <div id="toast-region" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
