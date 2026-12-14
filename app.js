@@ -94,7 +94,6 @@
     addonOptions: $("#addon-options"),
     itemNote: $("#item-note"),
     quantityValue: $("#quantity-value"),
-    dialogPrice: $("#dialog-price"),
     saveProduct: $("#save-product"),
     toastRegion: $("#toast-region")
   };
@@ -212,19 +211,39 @@
     elements.appContent.hidden = true;
   }
 
-  // "Mezcla Maracuya (Bolsa 6L)" + ["Vodka"] -> "maracuya(vodka)"
-  // "Mezcla Ojo de Diablo (Bolsa 9L)" + ["Tequila","Vodka"] -> "ojo de diablo(tequila+vodka)"
-  function formatFlavorName(item) {
+  // Title Case tolerante: "mandarina" -> "Mandarina", "frutos rojos" -> "Frutos Rojos".
+  function toTitleCase(value) {
+    return String(value ?? "")
+      .toLocaleLowerCase("es")
+      .replace(/(^|\s)(\p{L})/gu, (_, sep, ch) => `${sep}${ch.toLocaleUpperCase("es")}`)
+      .trim();
+  }
+
+  // Nombre limpio del sabor (Title Case, sin paréntesis): "Mandarina", "Frutos Rojos".
+  function flavorDisplayName(item) {
     const raw = String(item.nombre ?? item.name ?? "Sabor").trim();
     const base = raw
       .replace(/^mezcla\s+/i, "")
-      .replace(/\s*\(bolsa\s*[^)]*\)\s*$/i, "")
-      .trim()
-      .toLocaleLowerCase("es");
-    const licores = (Array.isArray(item.licores) ? item.licores : [])
-      .map(licor => String(licor).trim().toLocaleLowerCase("es"))
+      .replace(/\s*\([^)]*\)\s*$/i, "")
+      .trim();
+    return toTitleCase(base) || "Sabor";
+  }
+
+  // Licores del sabor en Title Case unidos por " + "; "Sin licor" si no trae.
+  // "Mezcla Maracuya (Bolsa 6L)" + ["Vodka"] -> "Vodka"; ["Tequila","Vodka"] -> "Tequila + Vodka".
+  function flavorLicorLabel(item) {
+    let licores = (Array.isArray(item.licores) ? item.licores : [])
+      .map(licor => String(licor).trim())
       .filter(Boolean);
-    return licores.length ? `${base}(${licores.join("+")})` : base;
+    if (!licores.length) {
+      // Respaldo: contenido entre paréntesis (p. ej. "maracuya(ron+vodka)"), ignorando "Bolsa N".
+      const raw = String(item.nombre ?? item.name ?? "");
+      const paren = raw.match(/\(([^)]*)\)/);
+      if (paren && paren[1] && !/bolsa/i.test(paren[1])) {
+        licores = paren[1].split(/[+,]/).map(parte => parte.trim()).filter(Boolean);
+      }
+    }
+    return licores.length ? licores.map(toTitleCase).join(" + ") : "Sin licor";
   }
 
   // Peso de categoría para el orden estable de la carta (COMPUESTO -> DIRECTO -> ADICIONAL).
@@ -278,8 +297,9 @@
       })).filter(item => item.id && Number.isFinite(item.price) && item.price >= 0),
       flavors: flavors.map((item) => ({
         id: String(item.carga_tanque_dia_id ?? item.id),
-        // Etiqueta directa: "maracuya(vodka)" en vez de "Mezcla Maracuya (Bolsa 6L)".
-        name: formatFlavorName(item),
+        // Título limpio (Title Case, sin paréntesis) + detalle del licor por separado.
+        name: flavorDisplayName(item),
+        licor: flavorLicorLabel(item),
         description: String(item.descripcion ?? item.description ?? ""),
         available: item.disponible !== false && item.available !== false,
         colorHex: normalizeColor(item.color_hex)
@@ -334,54 +354,8 @@
     });
   }
 
-  // Badge semántico de disponibilidad (reemplaza la inicial del producto).
-  function buildAvailabilityBadge(product) {
-    const wrapper = document.createElement("span");
-    wrapper.className = "product-badge";
-    const categoria = String(product.category ?? "").toUpperCase();
-
-    if (categoria === "DIRECTO") {
-      const agotado = !Number.isFinite(product.stockDisponible) || product.stockDisponible <= 0;
-      wrapper.classList.add(agotado ? "is-empty" : "is-stock");
-      wrapper.textContent = agotado ? "Agotado" : String(product.stockDisponible);
-      return wrapper;
-    }
-
-    if (categoria === "COMPUESTO" && product.disponibilidadPorSabor) {
-      const entradas = Object.entries(product.disponibilidadPorSabor);
-      if (!entradas.length) {
-        wrapper.classList.add("is-empty");
-        wrapper.textContent = "Sin tanque";
-        return wrapper;
-      }
-      // Tira compacta de puntos de color + ~N por cada tanque activo.
-      wrapper.classList.add("is-strip");
-      entradas.forEach(([tanqueId, cantidad]) => {
-        const sabor = state.flavors.find(item => item.id === tanqueId);
-        const chip = document.createElement("span");
-        chip.className = "avail-chip";
-        const dot = document.createElement("i");
-        dot.className = "avail-dot";
-        dot.style.background = sabor?.colorHex || DEFAULT_FLAVOR_COLOR;
-        const label = document.createElement("b");
-        label.textContent = `~${cantidad}`;
-        chip.append(dot, label);
-        wrapper.append(chip);
-      });
-      return wrapper;
-    }
-
-    // ADICIONAL (o COMPUESTO sin tanque): aproximado global ~N.
-    if (Number.isFinite(product.disponibilidadAproximada)) {
-      wrapper.classList.add("is-stock");
-      wrapper.textContent = `~${product.disponibilidadAproximada}`;
-      return wrapper;
-    }
-
-    wrapper.hidden = true;
-    return wrapper;
-  }
-
+  // La vista principal ya no renderiza badges/puntos/letras de disponibilidad.
+  // La única señal es la píldora discreta "Agotado" (DIRECTO sin stock), ver renderProducts.
   function renderProducts() {
     const query = state.query.trim().toLocaleLowerCase("es");
     const visible = state.products
@@ -396,17 +370,26 @@
     elements.productGrid.replaceChildren();
     visible.forEach(product => {
       const esDirecto = String(product.category ?? "").toUpperCase() === "DIRECTO";
+      // Tope de stock DIRECTO: sin unidades la tarjeta queda deshabilitada (no se puede sumar).
       const agotado = esDirecto && (!Number.isFinite(product.stockDisponible) || product.stockDisponible <= 0);
       const button = document.createElement("button");
       button.type = "button";
       button.className = "product-card";
       button.disabled = !product.available || agotado;
+
+      // Fila superior: etiqueta de categoría (izq.) + píldora discreta "Agotado" (der.).
       const top = document.createElement("div");
       top.className = "product-card-top";
       const category = document.createElement("span");
       category.className = "product-category";
       category.textContent = product.category;
-      top.append(category, buildAvailabilityBadge(product));
+      top.append(category);
+      if (agotado) {
+        const flag = document.createElement("span");
+        flag.className = "product-flag";
+        flag.textContent = "Agotado";
+        top.append(flag);
+      }
 
       const name = document.createElement("h3");
       name.className = "product-name";
@@ -442,31 +425,49 @@
     }
     available.forEach(flavor => {
       const label = document.createElement("label");
-      label.className = "choice-option";
+      label.className = "flavor-option";
+
       const input = document.createElement("input");
       input.type = "radio";
       input.name = "selected-flavor";
       input.value = flavor.id;
       input.checked = selectedId === flavor.id;
+      input.className = "flavor-input";
       input.addEventListener("change", updateModalPrice);
+
+      // Columna izquierda: círculo radio limpio (anillo verde + punto sólido al seleccionar).
+      const radio = document.createElement("span");
+      radio.className = "flavor-radio";
+      radio.setAttribute("aria-hidden", "true");
+
+      // Columna central: título (Title Case) + detalle del licor.
       const copy = document.createElement("span");
-      copy.className = "choice-copy";
+      copy.className = "flavor-copy";
       const name = document.createElement("strong");
-      name.className = "flavor-line";
-      const dot = document.createElement("i");
-      dot.className = "avail-dot";
-      dot.style.background = flavor.colorHex || DEFAULT_FLAVOR_COLOR;
-      // Punto de color + "sabor · ~N" según la receta del producto abierto.
-      const cantidad = product?.disponibilidadPorSabor?.[flavor.id];
-      const sufijo = Number.isFinite(cantidad) ? ` · ~${cantidad}` : "";
-      name.append(dot, document.createTextNode(` ${flavor.name}${sufijo}`));
-      copy.append(name);
-      if (flavor.description) {
-        const description = document.createElement("small");
-        description.textContent = flavor.description;
-        copy.append(description);
+      name.className = "flavor-name";
+      name.textContent = flavor.name;
+      const licor = document.createElement("small");
+      licor.className = "flavor-licor";
+      licor.textContent = flavor.licor || "Sin licor";
+      copy.append(name, licor);
+
+      // Columna derecha: píldora "N disp." tintada con el color del sabor.
+      const cantidadRaw = product?.disponibilidadPorSabor?.[flavor.id];
+      const cantidad = Number.isFinite(cantidadRaw) ? Math.max(0, Math.floor(cantidadRaw)) : null;
+
+      label.append(input, radio, copy);
+      if (cantidad !== null) {
+        const avail = document.createElement("span");
+        avail.className = "flavor-avail";
+        avail.style.setProperty("--flavor-color", flavor.colorHex || DEFAULT_FLAVOR_COLOR);
+        if (cantidad === 0) avail.classList.add("is-empty");
+        const dot = document.createElement("i");
+        dot.className = "flavor-avail-dot";
+        dot.setAttribute("aria-hidden", "true");
+        avail.append(dot, document.createTextNode(`${cantidad} disp.`));
+        label.append(avail);
       }
-      label.append(input, copy);
+
       elements.flavorOptions.append(label);
     });
   }
@@ -518,14 +519,17 @@
     elements.addonsSection.hidden = esDirecto || otrosAdicionales.length === 0;
     renderFlavors(line?.flavorId ?? null, product);
     renderAddons(line?.addonIds ?? []);
-    elements.saveProduct.textContent = line ? "Guardar cambios" : "Agregar a comanda";
+    // Etiqueta del botón del pie (el precio se concatena en updateModalPrice).
+    elements.saveProduct.dataset.label = line ? "Guardar cambios" : "Agregar a comanda";
     updateModalPrice();
     if (typeof elements.dialog.showModal === "function") elements.dialog.showModal();
     else showToast("Tu navegador no permite abrir el configurador.", "error");
   }
 
   function updateModalPrice() {
-    elements.dialogPrice.textContent = formatPrice(calculateModalPrice());
+    // Botón del pie: "Etiqueta · $precio" (se actualiza al marcar adicionales o cantidad).
+    const label = elements.saveProduct.dataset.label || "Agregar a comanda";
+    elements.saveProduct.textContent = `${label} · ${formatPrice(calculateModalPrice())}`;
   }
 
   function saveProductToCart() {
