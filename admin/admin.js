@@ -548,7 +548,7 @@
       esc(foot) +
       "</div>";
     if (filter) {
-      var activo = state.invFiltro.pill === filter;
+      var activo = kpiFiltroActual() === filter;
       return (
         '<button type="button" class="kpi kpi--button' +
         (activo ? " is-active" : "") +
@@ -565,14 +565,18 @@
   //: Etiqueta de cada filtro de KPI (para el chip removible).
   var KPI_FILTRO_LABEL = { alerta: "En alerta", criticos: "Críticos" };
 
+  function kpiFiltroActual() {
+    return state.invTab === "insumos" ? state.invFiltro.pill : state.mezFiltro.pill;
+  }
   function kpiFiltroActivo() {
-    var p = state.invFiltro.pill;
+    var p = kpiFiltroActual();
     return p === "alerta" || p === "criticos";
   }
 
   function kpiClearHTML(label, value, foot) {
-    // KPI "Total ítems": botón que limpia el filtro de KPI/estado (muestra todo).
-    var activo = !state.invFiltro.pill || state.invFiltro.pill === "todos";
+    // KPI de totales: botón que limpia el filtro de KPI/estado (muestra todo).
+    var p = kpiFiltroActual();
+    var activo = !p || p === "todos" || p === "todas";
     return (
       '<button type="button" class="kpi kpi--button' +
       (activo ? " is-active" : "") +
@@ -585,6 +589,176 @@
       esc(foot) +
       "</div></button>"
     );
+  }
+
+  function kpiSplitHTML(label, rojo, negro, foot, filter) {
+    // Valor dividido: críticos (rojo) · separador neutro · agotados (negro).
+    var activo = kpiFiltroActual() === filter;
+    return (
+      '<button type="button" class="kpi kpi--button' +
+      (activo ? " is-active" : "") +
+      '" data-action="kpi-filter" data-filter="' +
+      esc(filter) +
+      '">' +
+      '<div class="kpi-label">' +
+      esc(label) +
+      '</div><div class="kpi-value"><span class="kpi-split-rojo">' +
+      esc(rojo) +
+      '</span><span class="kpi-split-sep">-</span><span class="kpi-split-negro">' +
+      esc(negro) +
+      '</span></div><div class="kpi-foot">' +
+      esc(foot) +
+      "</div></button>"
+    );
+  }
+
+  function kpiInfoHTML(label, value, lines, title) {
+    // Tarjeta informativa (no clicable) con subtítulo multilínea y `title`.
+    var foot = (lines || [])
+      .map(function (l) {
+        return esc(l);
+      })
+      .join("<br>");
+    return (
+      '<div class="kpi"' +
+      (title ? ' title="' + esc(title) + '"' : "") +
+      '><div class="kpi-label">' +
+      esc(label) +
+      '</div><div class="kpi-value">' +
+      esc(value) +
+      "</div>" +
+      (foot ? '<div class="kpi-foot">' + foot + "</div>" : "") +
+      "</div>"
+    );
+  }
+
+  function mezclasActivas() {
+    return state.mezclas.filter(function (m) {
+      return m.activo;
+    });
+  }
+
+  function kpisInsumosHTML() {
+    var activos = state.insumos.filter(function (i) {
+      return i.activo;
+    });
+    var conStock = activos.filter(function (i) {
+      return num(i.stock_actual) > 0;
+    });
+    var agotados = activos.filter(function (i) {
+      return num(i.stock_actual) <= 0;
+    });
+    var enAlerta = activos.filter(function (i) {
+      return i.estado === "ALERTA";
+    }).length;
+    var criticos = activos.filter(function (i) {
+      return num(i.stock_actual) > 0 && i.estado === "CRITICO";
+    }).length;
+    var valor = activos.reduce(function (a, i) {
+      return a + num(i.stock_actual) * num(i.costo_promedio_unidad);
+    }, 0);
+    return (
+      kpiClearHTML(
+        "Total insumos",
+        activos.length,
+        conStock.length + " con stock · " + agotados.length + " agotados"
+      ) +
+      kpiHTML("En alerta", enAlerta, "Insumos ±25 % del mínimo", "warn", "alerta") +
+      kpiSplitHTML("Críticos / Agotados", criticos, agotados.length, "Críticos - Agotados", "criticos") +
+      kpiHTML("Valor inventario", fmtMoney(valor), activos.length + " insumos activos", null)
+    );
+  }
+
+  function kpisMezclasHTML() {
+    var activas = mezclasActivas();
+    var totalMl = activas.reduce(function (a, m) {
+      return a + num(m.stock_ml);
+    }, 0);
+    var valor = activas.reduce(function (a, m) {
+      return a + num(m.stock_ml) * num(m.costo_por_ml);
+    }, 0);
+    var bolsas = Math.floor(totalMl / 6000);
+    var enAlerta = activas.filter(function (m) {
+      return estadoStock(m.stock_ml, m.stock_minimo_ml) === "ALERTA";
+    }).length;
+    var criticos = activas.filter(function (m) {
+      return num(m.stock_ml) > 0 && estadoStock(m.stock_ml, m.stock_minimo_ml) === "CRITICO";
+    }).length;
+    var agotadas = activas.filter(function (m) {
+      return num(m.stock_ml) <= 0;
+    }).length;
+    var litros = Math.floor(totalMl / 1000);
+    var proy = proyeccion16oz(totalMl);
+    var title =
+      "Base " + trimNum(proy.ml16oz) + " ml/granizado 16oz · Precio " +
+      fmtMoney(proy.precio) + " − insumos sin líquido " + fmtMoney(proy.costoSinLiquido) +
+      " = " + fmtMoney(proy.netoPorVaso) + " neto × " + proy.cantidad + " unidades.";
+    return (
+      kpiClearHTML("Total bolsas", bolsas, fmtMoney(valor) + " en inventario") +
+      kpiHTML("En alerta", enAlerta, "Mezclas ±25 % del mínimo", "warn", "alerta") +
+      kpiSplitHTML("Críticos / Agotados", criticos, agotadas, "Críticos - Agotados", "criticos") +
+      kpiInfoHTML("Volumen en mezclas", litros + "L", [
+        "~" + proy.cantidad + " granizados 16oz",
+        "Neto est. " + fmtMoney(proy.neto),
+      ], title)
+    );
+  }
+
+  function costoMezclaBase(mezclaSel) {
+    if (mezclaSel && mezclaSel !== "__promedio__") {
+      var m = porId(state.mezclas, Number(mezclaSel));
+      return m ? num(m.costo_por_ml) : 0;
+    }
+    var activas = mezclasActivas();
+    if (!activas.length) return 0;
+    var suma = activas.reduce(function (a, m) {
+      return a + num(m.costo_por_ml);
+    }, 0);
+    return suma / activas.length;
+  }
+
+  function producto16oz() {
+    var found = null;
+    state.productos.forEach(function (p) {
+      if (p.categoria !== "COMPUESTO") return;
+      var n = String(p.nombre || "").toLowerCase();
+      if ((n.indexOf("16oz") !== -1 || n.indexOf("16 oz") !== -1) && !found) found = p;
+    });
+    return found;
+  }
+
+  function costoInsumosSinLiquido(p) {
+    if (!p || !p.receta) return 0;
+    return p.receta.reduce(function (a, r) {
+      if (r.es_liquido_tanque) return a;
+      var ins = porId(state.insumos, r.insumo_id);
+      if (!ins) return a;
+      return a + num(r.cantidad_requerida) * num(ins.costo_promedio_unidad);
+    }, 0);
+  }
+
+  function proyeccion16oz(totalMl) {
+    var p = producto16oz();
+    var ml16 = 473;
+    if (p) {
+      var liq = 0;
+      (p.receta || []).forEach(function (r) {
+        if (r.es_liquido_tanque) liq += num(r.cantidad_requerida);
+      });
+      if (liq > 0) ml16 = liq;
+    }
+    var cantidad = Math.floor(num(totalMl) / ml16);
+    var precio = p ? num(p.precio_venta) : 0;
+    var costoSinLiquido = costoInsumosSinLiquido(p);
+    var netoPorVaso = Math.max(0, precio - costoSinLiquido);
+    return {
+      cantidad: cantidad,
+      ml16oz: ml16,
+      precio: precio,
+      costoSinLiquido: costoSinLiquido,
+      netoPorVaso: netoPorVaso,
+      neto: cantidad * netoPorVaso,
+    };
   }
   function subcatOptions(sel) {
     var set = {};
@@ -617,8 +791,10 @@
    * 9. Sección Inventario — filtros y filas
    * ---------------------------------------------------------------------- */
   function insumoPasaFiltro(i) {
-    // Los insumos archivados (`activo = false`) viven en el desplegable "Inactivos".
+    // Solo insumos ACTIVOS con stock: los agotados van al desplegable histórico
+    // y los archivados al de inactivos.
     if (!i.activo) return false;
+    if (num(i.stock_actual) <= 0) return false;
     var v = state.invFiltro;
     var q = v.q.trim().toLowerCase();
     if (q) {
@@ -644,7 +820,7 @@
         return true;
     }
   }
-  function insumoInactivoPasaBusqueda(i) {
+  function insumoPasaBusqueda(i) {
     var q = state.invFiltro.q.trim().toLowerCase();
     if (!q) return true;
     var blob = (i.nombre + " " + (i.subcategoria || "") + " " + (i.proveedor || "")).toLowerCase();
@@ -667,6 +843,9 @@
     if (p === "en_tanque") return !!m.en_tanque_activo;
     if (p === "bajo_stock")
       return num(m.stock_ml) <= num(m.stock_minimo_ml) && num(m.stock_ml) > 0;
+    var est = estadoStock(m.stock_ml, m.stock_minimo_ml);
+    if (p === "alerta") return est === "ALERTA";
+    if (p === "criticos") return est === "CRITICO" || est === "AGOTADO";
     return true;
   }
 
@@ -770,7 +949,7 @@
       if (kpiFiltroActivo()) {
         html +=
           '<div style="margin-bottom:10px"><button type="button" class="chip chip--filter" data-action="clear-kpi">Filtro activo: ' +
-          esc(KPI_FILTRO_LABEL[state.invFiltro.pill] || "estado") +
+          esc(KPI_FILTRO_LABEL[kpiFiltroActual()] || "estado") +
           " ×</button></div>";
       }
       html += '<div class="list">';
@@ -780,10 +959,28 @@
         : emptyRow("Ajusta el filtro o crea uno nuevo.");
       html += "</div>";
 
+      // Desplegable histórico de insumos AGOTADOS (activos con 0 de stock).
+      var agotados = state.insumos
+        .filter(function (i) {
+          return i.activo && num(i.stock_actual) <= 0 && insumoPasaBusqueda(i);
+        })
+        .sort(function (a, b) {
+          return String(a.nombre).localeCompare(String(b.nombre), "es");
+        });
+      if (agotados.length) {
+        html +=
+          '<details class="hist"><summary>Histórico · Insumos agotados (' +
+          agotados.length +
+          ')</summary><div class="list">' +
+          LIST_HEAD_INSUMO +
+          agotados.map(insumoRowHTML).join("") +
+          "</div></details>";
+      }
+
       // Desplegable discreto con los insumos archivados (`activo = false`).
       var inactivos = state.insumos
         .filter(function (i) {
-          return !i.activo && insumoInactivoPasaBusqueda(i);
+          return !i.activo && insumoPasaBusqueda(i);
         })
         .sort(function (a, b) {
           return String(a.nombre).localeCompare(String(b.nombre), "es");
@@ -810,17 +1007,29 @@
     // Tabla principal: SOLO mezclas disponibles (`stock_ml > 0`), orden A–Z.
     var disponibles = todas
       .filter(function (m) {
-        return num(m.stock_ml) > 0 && mezclaPasaBusqueda(m, q) && mezclaPasaFiltroPill(m);
+        return (
+          m.activo &&
+          num(m.stock_ml) > 0 &&
+          mezclaPasaBusqueda(m, q) &&
+          mezclaPasaFiltroPill(m)
+        );
       })
       .sort(ordenarMezclas);
-    // Histórico: mezclas agotadas (`stock_ml <= 0`), orden A–Z.
+    // Histórico: mezclas ACTIVAS agotadas (`stock_ml <= 0`), orden A–Z.
     var agotadas = todas
       .filter(function (m) {
-        return num(m.stock_ml) <= 0 && mezclaPasaBusqueda(m, q);
+        return m.activo && num(m.stock_ml) <= 0 && mezclaPasaBusqueda(m, q);
       })
       .sort(ordenarMezclas);
 
-    var html = '<div class="list">';
+    var html = "";
+    if (kpiFiltroActivo()) {
+      html +=
+        '<div style="margin-bottom:10px"><button type="button" class="chip chip--filter" data-action="clear-kpi">Filtro activo: ' +
+        esc(KPI_FILTRO_LABEL[kpiFiltroActual()] || "estado") +
+        " ×</button></div>";
+    }
+    html += '<div class="list">';
     html += LIST_HEAD_MEZCLA;
     html += disponibles.length
       ? disponibles.map(mezclaRowHTML).join("")
@@ -846,27 +1055,16 @@
       c.classList.toggle("is-active", c.getAttribute("data-mezpill") === state.mezFiltro.pill);
     });
     $$(".kpi[data-filter]").forEach(function (k) {
-      k.classList.toggle("is-active", k.getAttribute("data-filter") === state.invFiltro.pill);
+      k.classList.toggle("is-active", k.getAttribute("data-filter") === kpiFiltroActual());
     });
     $$('.kpi[data-action="kpi-clear"]').forEach(function (k) {
-      k.classList.toggle(
-        "is-active",
-        !state.invFiltro.pill || state.invFiltro.pill === "todos"
-      );
+      var p = kpiFiltroActual();
+      k.classList.toggle("is-active", !p || p === "todos" || p === "todas");
     });
   }
 
   function renderInventario() {
     var esInsumos = state.invTab === "insumos";
-    var enAlerta = state.insumos.filter(function (i) {
-      return i.estado === "ALERTA";
-    }).length;
-    var criticos = state.insumos.filter(function (i) {
-      return i.estado === "CRITICO" || i.estado === "AGOTADO";
-    }).length;
-    var volumen = state.mezclas.reduce(function (a, m) {
-      return a + num(m.stock_ml);
-    }, 0);
 
     var html = "";
     html +=
@@ -886,10 +1084,7 @@
 
     html +=
       '<div class="kpis">' +
-      kpiClearHTML("Total ítems", state.insumos.length + state.mezclas.length, "Insumos + mezclas") +
-      kpiHTML("En alerta", enAlerta, "Insumos ±25 % del mínimo", "warn", "alerta") +
-      kpiHTML("Críticos / Agotados", criticos, "Insumos <75 % o en 0", "danger", "criticos") +
-      kpiHTML("Volumen en mezclas", fmtVolumen(volumen), state.mezclas.length + " bolsas", null) +
+      (esInsumos ? kpisInsumosHTML() : kpisMezclasHTML()) +
       "</div>";
 
     html +=
@@ -1162,6 +1357,59 @@
     pintar();
   }
 
+  function footMezclaDatosHtml(esNuevo, mezcla) {
+    var html = "";
+    if (!esNuevo) {
+      if (num(mezcla.stock_ml) <= 0 && !mezcla.en_tanque_activo) {
+        html +=
+          '<button class="btn btn-danger" type="button" data-role="eliminar">Eliminar mezcla</button>';
+      } else {
+        html +=
+          '<span class="muted" style="font-size:11.5px">Solo se elimina con 0 ml y sin tanque activo.</span>';
+      }
+    }
+    html += '<span class="spacer"></span>';
+    html +=
+      '<button class="btn btn-primary" type="button" data-role="guardar">' +
+      (esNuevo ? "Crear mezcla" : "Guardar cambios") +
+      "</button>";
+    return html;
+  }
+
+  function eliminarMezcla(mezcla, footEl, repintar) {
+    footEl.innerHTML =
+      '<div class="confirm-box">¿Eliminar «' +
+      esc(nombreMezclaLimpio(mezcla.nombre)) +
+      "»?<small>Si tiene historial operativo se archivará para conservar los reportes.</small>" +
+      '<div class="confirm-actions"><button class="btn btn-danger-solid btn-sm" type="button" data-role="confirmar">Sí, eliminar</button>' +
+      '<button class="btn btn-ghost btn-sm" type="button" data-role="cancelar">Cancelar</button></div></div>';
+    footEl.querySelector("[data-role='cancelar']").addEventListener("click", function () {
+      repintar();
+    });
+    var confirmar = footEl.querySelector("[data-role='confirmar']");
+    confirmar.addEventListener("click", function () {
+      btnLoading(confirmar, true);
+      api("/api/v1/admin/mezclas/" + mezcla.id, { method: "DELETE" })
+        .then(function (res) {
+          var archivado = res.accion === "ARCHIVADO";
+          toast(
+            archivado ? "Mezcla archivada" : "Mezcla eliminada",
+            res.mensaje,
+            archivado ? "warn" : "ok"
+          );
+          return cargarMezclas();
+        })
+        .then(function () {
+          closeDrawer();
+          render();
+        })
+        .catch(function (err) {
+          btnLoading(confirmar, false);
+          toast("No se pudo eliminar", err.message, "error");
+        });
+    });
+  }
+
   function abrirDrawerMezcla(mezcla) {
     var esNuevo = !mezcla;
     var tab = esNuevo ? "datos" : "ajustar";
@@ -1181,9 +1429,7 @@
         footHtml:
           tab === "ajustar"
             ? '<button class="btn btn-primary" type="button" data-role="aplicar">Aplicar ajuste</button>'
-            : '<button class="btn btn-primary" type="button" data-role="guardar">' +
-              (esNuevo ? "Crear mezcla" : "Guardar cambios") +
-              "</button>",
+            : footMezclaDatosHtml(esNuevo, mezcla),
         onMount: function (bodyEl, footEl) {
           if (tab === "ajustar") wireAjustar(bodyEl, footEl, "mezcla", mezcla);
           else wireDatosMezcla(bodyEl, footEl, mezcla, esNuevo, pintar);
@@ -1522,6 +1768,13 @@
         toast("No se pudo guardar", err.message, "error");
       });
     });
+
+    var eliminar = footEl.querySelector("[data-role='eliminar']");
+    if (eliminar) {
+      eliminar.addEventListener("click", function () {
+        eliminarMezcla(mezcla, footEl, repintar);
+      });
+    }
   }
 
   /* ---------------------------------------------------------------------- *
@@ -1800,21 +2053,31 @@
   function abrirDrawerProducto(p) {
     var esNuevo = !p;
     var draft = draftFrom(p);
+    var tab = "datos";
     function render() {
+      var tabs = [
+        { id: "datos", label: "Datos y receta", activo: tab === "datos" },
+        { id: "viabilidad", label: "Analizar viabilidad", activo: tab === "viabilidad" },
+      ];
       presentOrOpen({
         titulo: esNuevo ? "Nuevo producto" : draft.nombre || "Producto",
         eyebrow: esNuevo
           ? "Crear producto"
           : "Producto · " + (CAT_LABEL[draft.categoria] || draft.categoria),
-        tabs: [],
-        bodyHtml: productoFormHtml(draft, esNuevo),
-        footHtml: footProductoHtml(esNuevo),
+        tabs: tabs,
+        bodyHtml:
+          tab === "viabilidad" ? viabilidadHtml(draft) : productoFormHtml(draft, esNuevo),
+        footHtml: tab === "viabilidad" ? "" : footProductoHtml(esNuevo),
         onMount: function (bodyEl, footEl) {
-          wireProducto(bodyEl, footEl, draft, esNuevo, render);
+          if (tab === "viabilidad") wireViabilidad(bodyEl, draft);
+          else wireProducto(bodyEl, footEl, draft, esNuevo, render);
         },
       });
     }
-    drawerTabHandler = null;
+    drawerTabHandler = function (t) {
+      tab = t;
+      render();
+    };
     drawerObjetivo = "producto";
     render();
   }
@@ -1830,6 +2093,255 @@
       (esNuevo ? "Crear producto" : "Guardar producto") +
       "</button>";
     return html;
+  }
+
+  function viabMezclaOptions(sel) {
+    var html =
+      '<option value="__promedio__"' +
+      (sel === "__promedio__" ? " selected" : "") +
+      ">Promedio de mezclas activas</option>";
+    mezclasActivas().forEach(function (m) {
+      html +=
+        '<option value="' +
+        m.id +
+        '"' +
+        (String(sel) === String(m.id) ? " selected" : "") +
+        ">" +
+        esc(nombreMezclaLimpio(m.nombre)) +
+        " · " +
+        fmtMoney(m.costo_por_ml) +
+        "/ml</option>";
+    });
+    return html;
+  }
+
+  function desgloseCostos(draft, costoBase) {
+    var lineas = [];
+    if (draft.categoria === "COMPUESTO") {
+      (draft.receta || []).forEach(function (r) {
+        var cant = num(r.cantidad_requerida);
+        if (r.es_liquido_tanque) {
+          lineas.push({
+            nombre: "Base de granizado",
+            cantidad: cant,
+            unidad: "ml",
+            costoUnit: num(costoBase),
+            subtotal: cant * num(costoBase),
+          });
+          return;
+        }
+        var ins = porId(state.insumos, r.insumo_id);
+        if (!ins) return;
+        var cu = num(ins.costo_promedio_unidad);
+        lineas.push({
+          nombre: ins.nombre,
+          cantidad: cant,
+          unidad: UNIDAD_LABEL[ins.unidad_medida] || ins.unidad_medida,
+          costoUnit: cu,
+          subtotal: cant * cu,
+        });
+      });
+    } else {
+      (draft.receta || []).forEach(function (r) {
+        if (r.es_liquido_tanque) return;
+        var ins = porId(state.insumos, r.insumo_id);
+        if (!ins) return;
+        var cant = num(r.cantidad_requerida);
+        var cu = num(ins.costo_promedio_unidad);
+        lineas.push({
+          nombre: ins.nombre,
+          cantidad: cant,
+          unidad: UNIDAD_LABEL[ins.unidad_medida] || ins.unidad_medida,
+          costoUnit: cu,
+          subtotal: cant * cu,
+        });
+      });
+      var insumoId = draft.categoria === "DIRECTO" ? draft.insumo_directo_id : null;
+      if (!lineas.length && insumoId) {
+        var insD = porId(state.insumos, insumoId);
+        if (insD) {
+          var cu2 = num(insD.costo_promedio_unidad);
+          lineas.push({
+            nombre: insD.nombre,
+            cantidad: 1,
+            unidad: UNIDAD_LABEL[insD.unidad_medida] || insD.unidad_medida,
+            costoUnit: cu2,
+            subtotal: cu2,
+          });
+        }
+      }
+    }
+    var total = lineas.reduce(function (a, l) {
+      return a + l.subtotal;
+    }, 0);
+    return { lineas: lineas, total: total };
+  }
+
+  function viabMetric(label, value, foot, tone) {
+    return (
+      '<div class="viab-metric' +
+      (tone ? " viab-metric--" + tone : "") +
+      '"><div class="viab-metric-label">' +
+      esc(label) +
+      '</div><div class="viab-metric-value">' +
+      esc(value) +
+      "</div>" +
+      (foot ? '<div class="viab-metric-foot">' + esc(foot) + "</div>" : "") +
+      "</div>"
+    );
+  }
+
+  function viabMetricFood(foodCost) {
+    var salud, tone, pill;
+    if (foodCost <= 30) {
+      salud = "Óptimo";
+      tone = "ok";
+      pill = "ok";
+    } else if (foodCost <= 40) {
+      salud = "Aceptable";
+      tone = "warn";
+      pill = "alerta";
+    } else {
+      salud = "Revisar precio";
+      tone = "danger";
+      pill = "critico";
+    }
+    return (
+      '<div class="viab-metric viab-metric--' +
+      tone +
+      '"><div class="viab-metric-label">Food Cost</div><div class="viab-metric-value">' +
+      esc(trimNum(foodCost.toFixed(1))) +
+      '%</div><div class="viab-metric-foot"><span class="pill pill--' +
+      pill +
+      '">' +
+      esc(salud) +
+      "</span></div></div>"
+    );
+  }
+
+  function viabilidadInner(draft, opts) {
+    opts = opts || {};
+    var sim =
+      opts.precioSim != null && opts.precioSim !== ""
+        ? num(opts.precioSim)
+        : num(draft.precio_venta);
+    var mezclaSel = opts.mezclaId != null ? opts.mezclaId : "__promedio__";
+    var desg = desgloseCostos(draft, costoMezclaBase(mezclaSel));
+    var cogs = desg.total;
+    var margen = sim - cogs;
+    var margenPct = sim > 0 ? (margen / sim) * 100 : 0;
+    var roi = cogs > 0 ? (margen / cogs) * 100 : 0;
+    var foodCost = sim > 0 ? (cogs / sim) * 100 : 0;
+    var mult = cogs > 0 ? sim / cogs : 0;
+    var precioSugerido = cogs > 0 ? cogs / 0.3 : 0;
+    var ganancia100 = margen * 100;
+
+    var html = "";
+    html += '<div class="section-label first">Desglose unitario de costos</div>';
+    if (draft.categoria === "COMPUESTO" && draft.descuenta_tanque) {
+      html +=
+        '<label class="field"><span class="field-label">Mezcla de referencia (base de granizado)</span><select id="viab-mezcla">' +
+        viabMezclaOptions(mezclaSel) +
+        "</select></label>";
+    }
+    if (!desg.lineas.length) {
+      html +=
+        '<div class="receta-empty">Sin costos registrados. Agrega insumos a la receta o vincula un insumo directo.</div>';
+    } else {
+      html += '<div class="viab-table">';
+      html +=
+        '<div class="viab-row viab-row--head"><div>Insumo</div><div class="r">Cantidad</div><div class="r">Costo unit.</div><div class="r">Subtotal</div><div class="r">%</div></div>';
+      desg.lineas.forEach(function (l) {
+        var pct = cogs > 0 ? (l.subtotal / cogs) * 100 : 0;
+        html +=
+          '<div class="viab-row"><div class="viab-nm">' +
+          esc(l.nombre) +
+          '</div><div class="r">' +
+          esc(trimNum(l.cantidad)) +
+          " " +
+          esc(l.unidad) +
+          '</div><div class="r">' +
+          fmtMoney(l.costoUnit) +
+          '</div><div class="r">' +
+          fmtMoney(l.subtotal) +
+          '</div><div class="r">' +
+          trimNum(pct.toFixed(1)) +
+          "%</div></div>";
+      });
+      html +=
+        '<div class="viab-row viab-row--total"><div>COGS unitario</div><div class="r"></div><div class="r"></div><div class="r">' +
+        fmtMoney(cogs) +
+        '</div><div class="r">100%</div></div>';
+      html += "</div>";
+    }
+
+    html += '<div class="section-label">Métricas financieras</div>';
+    html += '<div class="viab-metrics">';
+    html += viabMetric("Costo (COGS)", fmtMoney(cogs), null, "muted");
+    html += viabMetric("Precio de venta", fmtMoney(sim), null, null);
+    html += viabMetric(
+      "Margen bruto",
+      fmtMoney(margen) + " · " + trimNum(margenPct.toFixed(1)) + "%",
+      null,
+      margen >= 0 ? "ok" : "danger"
+    );
+    html += viabMetric(
+      "ROI / Markup",
+      trimNum(roi.toFixed(1)) + "%",
+      "Sobre el costo",
+      roi >= 0 ? "ok" : "danger"
+    );
+    html += viabMetricFood(foodCost);
+    html += viabMetric(
+      "Multiplicador",
+      mult > 0 ? trimNum(mult.toFixed(2)) + "×" : "—",
+      "Precio / Costo",
+      null
+    );
+    html += viabMetric("Precio sugerido", fmtMoney(precioSugerido), "Food cost 30%", "accent");
+    html += viabMetric("Ganancia / 100 uds", fmtMoney(ganancia100), null, "ok");
+    html += "</div>";
+    return html;
+  }
+
+  function viabilidadHtml(draft) {
+    return (
+      '<div class="form-grid"><label class="field"><span class="field-label">Simular precio de venta</span>' +
+      '<input id="viab-precio" type="number" step="any" min="0" value="' +
+      esc(num(draft.precio_venta)) +
+      '"></label></div>' +
+      '<div id="viab-root">' +
+      viabilidadInner(draft, {}) +
+      "</div>"
+    );
+  }
+
+  function wireViabilidad(bodyEl, draft) {
+    var root = bodyEl.querySelector("#viab-root");
+    var precioEl = bodyEl.querySelector("#viab-precio");
+    var estado = { precioSim: null, mezclaId: null };
+    function wireRoot() {
+      if (!root) return;
+      var sel = root.querySelector("#viab-mezcla");
+      if (sel) {
+        sel.addEventListener("change", function () {
+          estado.mezclaId = sel.value;
+          repintar();
+        });
+      }
+    }
+    function repintar() {
+      if (!root) return;
+      root.innerHTML = viabilidadInner(draft, estado);
+      wireRoot();
+    }
+    if (precioEl) {
+      precioEl.addEventListener("input", function () {
+        estado.precioSim = precioEl.value;
+        repintar();
+      });
+    }
+    wireRoot();
   }
 
   function insumoOptions(draft) {
@@ -2151,7 +2663,7 @@
       .then(function (prod) {
         var final = prod || created;
         toast(esNuevo ? "Producto creado" : "Producto actualizado", final.nombre, "ok");
-        return Promise.all([cargarProductos(), cargarInsumos()]);
+        return Promise.all([cargarProductos(), cargarInsumos(), cargarMezclas()]);
       })
       .then(function () {
         closeDrawer();
@@ -2371,13 +2883,20 @@
 
     if (action === "kpi-filter") {
       var filtro = target.getAttribute("data-filter");
-      state.invTab = "insumos";
-      // Toggle: volver a pulsar el mismo KPI lo desactiva (vuelve a "todos").
-      state.invFiltro.pill = state.invFiltro.pill === filtro ? "todos" : filtro;
+      // Toggle por pestaña: volver a pulsar el mismo KPI lo desactiva.
+      if (state.invTab === "insumos") {
+        state.invFiltro.pill = state.invFiltro.pill === filtro ? "todos" : filtro;
+      } else {
+        state.mezFiltro.pill = state.mezFiltro.pill === filtro ? "todas" : filtro;
+      }
       render();
-    } else if (action === "kpi-clear" || action === "clear-kpi") {
-      state.invTab = "insumos";
+    } else if (action === "kpi-clear") {
+      if (state.invTab === "insumos") state.invFiltro.pill = "todos";
+      else state.mezFiltro.pill = "todas";
+      render();
+    } else if (action === "clear-kpi") {
       state.invFiltro.pill = "todos";
+      state.mezFiltro.pill = "todas";
       render();
     } else if (action === "inv-tab") {
       var tab = target.getAttribute("data-tab");
