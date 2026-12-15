@@ -95,6 +95,25 @@
     };
   }
 
+  //: Subcategorías operativas por `tipo_insumo` (mismo set de la vista Merma).
+  var SUBCATEGORIAS = {
+    EMPAQUE: ["VASOS", "PITILLOS", "ENVASES_SHOTS", "DOMOS", "CAVAS"],
+    MATERIA_PRIMA: ["DULCES_GRANIZADO", "LICORES_ADICIONALES", "ESCARCHADOS_SALSAS"],
+    VENTA_DIRECTA: [],
+  };
+
+  //: Semáforo unificado (idéntico a `estado_stock` del backend).
+  //: OK >125 % del mínimo · ALERTA 75 %–125 % · CRITICO <75 % (con > 0) · AGOTADO en 0.
+  function estadoStock(stock, minimo) {
+    var s = num(stock);
+    var m = num(minimo);
+    if (s <= 0) return "AGOTADO";
+    if (m <= 0) return "OK";
+    if (s < m * 0.75) return "CRITICO";
+    if (s <= m * 1.25) return "ALERTA";
+    return "OK";
+  }
+
   /* ---------------------------------------------------------------------- *
    * 2. Sesión (JWT en sessionStorage)
    * ---------------------------------------------------------------------- */
@@ -278,6 +297,8 @@
    * 6. Login / Logout
    * ---------------------------------------------------------------------- */
   var loginMessage = "";
+  //: Modo de acceso del panel: 'web' (usuario + contraseña) | 'telegram' (PIN).
+  var loginState = { mode: "web", tgId: null, userName: "" };
 
   function setLoginError(msg) {
     var box = $("#login-error");
@@ -291,18 +312,66 @@
     }
   }
 
+  function leerParametrosLogin() {
+    var params = new URLSearchParams(window.location.search || "");
+    var tg = (params.get("tg_id") || "").trim();
+    var user = (params.get("user") || "").trim();
+    if (/^\d+$/.test(tg)) loginState.tgId = Number(tg);
+    loginState.userName = user;
+  }
+
+  function pintarIdentidadTg() {
+    var idField = $("#login-tg-id-field");
+    var nameEl = $("#login-tg-user");
+    var idEl = $("#login-tg-id");
+    var avEl = $("#login-tg-avatar");
+    if (loginState.tgId) {
+      if (idField) idField.hidden = true;
+      if (nameEl) nameEl.textContent = loginState.userName || "Administrador";
+      if (idEl) idEl.textContent = "Telegram ID: " + loginState.tgId;
+      if (avEl) avEl.textContent = iniciales(loginState.userName || "Admin");
+    } else {
+      if (idField) idField.hidden = false;
+      if (nameEl) nameEl.textContent = "Acceso con Telegram";
+      if (idEl) idEl.textContent = "Ingresa tu Telegram ID y tu PIN.";
+      if (avEl) avEl.textContent = "TG";
+    }
+  }
+
+  function aplicarModoLogin(modo) {
+    loginState.mode = modo;
+    var tgBox = $("#login-tg");
+    var webBox = $("#login-web");
+    var switchTg = $("#login-switch-tg");
+    if (modo === "telegram") {
+      if (webBox) webBox.hidden = true;
+      if (tgBox) tgBox.hidden = false;
+      pintarIdentidadTg();
+      var pin = $("#login-pin");
+      if (pin) setTimeout(function () { pin.focus(); }, 30);
+    } else {
+      if (tgBox) tgBox.hidden = true;
+      if (webBox) webBox.hidden = false;
+      // Enlace discreto al acceso por Telegram (por si se requiere).
+      if (switchTg) switchTg.hidden = false;
+      var input = $("#login-identificador");
+      if (input) setTimeout(function () { input.focus(); }, 30);
+    }
+  }
+
   function showLogin(message) {
     loginMessage = message || "";
     if (DOM.loginScreen) DOM.loginScreen.hidden = false;
     if (DOM.app) DOM.app.hidden = true;
+    aplicarModoLogin(loginState.mode);
     setLoginError(loginMessage);
-    var input = $("#login-identificador");
-    if (input) setTimeout(function () { input.focus(); }, 30);
+    window.scrollTo(0, 0);
   }
 
   function showApp() {
     if (DOM.loginScreen) DOM.loginScreen.hidden = true;
     if (DOM.app) DOM.app.hidden = false;
+    window.scrollTo(0, 0);
   }
 
   function pintarUsuario(usuario) {
@@ -446,6 +515,10 @@
   function emptyRow(msg) {
     return '<div class="empty"><strong>Nada por aquí</strong>' + esc(msg) + "</div>";
   }
+  function nombreSede() {
+    var u = getUser() || {};
+    return u.sede_nombre || ("Sede #" + (u.sede_id != null ? u.sede_id : "—"));
+  }
   function chipHTML(value, label, activo, grupo) {
     var attr = grupo === "mez" ? "data-mezpill" : "data-invpill";
     return (
@@ -488,6 +561,31 @@
     }
     return '<div class="kpi">' + inner + "</div>";
   }
+
+  //: Etiqueta de cada filtro de KPI (para el chip removible).
+  var KPI_FILTRO_LABEL = { alerta: "En alerta", criticos: "Críticos" };
+
+  function kpiFiltroActivo() {
+    var p = state.invFiltro.pill;
+    return p === "alerta" || p === "criticos";
+  }
+
+  function kpiClearHTML(label, value, foot) {
+    // KPI "Total ítems": botón que limpia el filtro de KPI/estado (muestra todo).
+    var activo = !state.invFiltro.pill || state.invFiltro.pill === "todos";
+    return (
+      '<button type="button" class="kpi kpi--button' +
+      (activo ? " is-active" : "") +
+      '" data-action="kpi-clear">' +
+      '<div class="kpi-label">' +
+      esc(label) +
+      '</div><div class="kpi-value">' +
+      esc(value) +
+      '</div><div class="kpi-foot">' +
+      esc(foot) +
+      "</div></button>"
+    );
+  }
   function subcatOptions(sel) {
     var set = {};
     state.insumos.forEach(function (i) {
@@ -519,6 +617,8 @@
    * 9. Sección Inventario — filtros y filas
    * ---------------------------------------------------------------------- */
   function insumoPasaFiltro(i) {
+    // Los insumos archivados (`activo = false`) viven en el desplegable "Inactivos".
+    if (!i.activo) return false;
     var v = state.invFiltro;
     var q = v.q.trim().toLowerCase();
     if (q) {
@@ -544,13 +644,29 @@
         return true;
     }
   }
-  function mezclaPasaFiltro(m) {
-    var v = state.mezFiltro;
-    var q = v.q.trim().toLowerCase();
-    if (q && nombreMezclaLimpio(m.nombre).toLowerCase().indexOf(q) === -1) return false;
-    if (v.pill === "en_tanque") return !!m.en_tanque_activo;
-    if (v.pill === "bajo_stock")
-      return num(m.stock_ml) <= num(m.stock_minimo_ml) || num(m.stock_ml) <= 0;
+  function insumoInactivoPasaBusqueda(i) {
+    var q = state.invFiltro.q.trim().toLowerCase();
+    if (!q) return true;
+    var blob = (i.nombre + " " + (i.subcategoria || "") + " " + (i.proveedor || "")).toLowerCase();
+    return blob.indexOf(q) !== -1;
+  }
+
+  // --- Mezclas: orden A–Z por nombre limpio + filtro por píldora ---
+  function mezclaNombreOrden(m) {
+    return nombreMezclaLimpio(m.nombre).toLowerCase();
+  }
+  function ordenarMezclas(a, b) {
+    return mezclaNombreOrden(a).localeCompare(mezclaNombreOrden(b), "es");
+  }
+  function mezclaPasaBusqueda(m, q) {
+    if (!q) return true;
+    return mezclaNombreOrden(m).indexOf(q) !== -1;
+  }
+  function mezclaPasaFiltroPill(m) {
+    var p = state.mezFiltro.pill;
+    if (p === "en_tanque") return !!m.en_tanque_activo;
+    if (p === "bajo_stock")
+      return num(m.stock_ml) <= num(m.stock_minimo_ml) && num(m.stock_ml) > 0;
     return true;
   }
 
@@ -606,13 +722,8 @@
     if (m.es_combinada) badges += '<span class="badge">Combinada</span>';
     if (m.archivada) badges += '<span class="badge badge--off">Archivada</span>';
     if (!m.activo) badges += '<span class="badge badge--off">Inactiva</span>';
-    var stock = num(m.stock_ml);
-    var pillCls =
-      stock <= 0
-        ? "pill--agotado"
-        : stock <= num(m.stock_minimo_ml)
-        ? "pill--alerta"
-        : "pill--ok";
+    // Semáforo UNIFICADO con insumos (`estado_stock` del backend).
+    var estado = estadoStock(m.stock_ml, m.stock_minimo_ml);
     return (
       '<div class="row grid-mezcla" data-action="open-mezcla" data-id="' +
       m.id +
@@ -627,12 +738,14 @@
       esc((m.licores || []).join(" · ") || "Sin licores") +
       "</div></div>" +
       '<div class="cell-num col-hide-md">' +
-      fmtVolumen(m.capacidad_bolsa_ml) +
-      " bolsa</div>" +
+      esc(fmtVolumen(m.capacidad_bolsa_ml)) +
+      "</div>" +
       '<div><span class="pill ' +
-      pillCls +
+      (ESTADO_CLASS[estado] || "") +
       '">' +
-      fmtVolumen(stock) +
+      fmtVolumen(m.stock_ml) +
+      " · " +
+      esc(ESTADO_LABEL[estado] || estado) +
       "</span></div>" +
       '<div class="cell-num col-hide-sm">' +
       fmtMoney(m.costo_por_ml) +
@@ -642,31 +755,87 @@
     );
   }
 
+  var LIST_HEAD_INSUMO =
+    '<div class="list-head grid-insumo"><div>Insumo</div><div class="col-hide-md">Tipo</div><div>Stock</div><div class="col-hide-sm">Mínimo</div><div class="col-hide-md">Costo unit.</div><div></div></div>';
+  var LIST_HEAD_MEZCLA =
+    '<div class="list-head grid-mezcla"><div>Mezcla</div><div class="col-hide-md">Presentación</div><div>Stock</div><div class="col-hide-sm">Costo/ml</div><div></div></div>';
+
   function renderInvList() {
     var region = $("#list-region");
     if (!region) return;
     var html = "";
     if (state.invTab === "insumos") {
       var items = state.insumos.filter(insumoPasaFiltro);
+      // Chip removible del filtro de KPI activo (En alerta / Críticos).
+      if (kpiFiltroActivo()) {
+        html +=
+          '<div style="margin-bottom:10px"><button type="button" class="chip chip--filter" data-action="clear-kpi">Filtro activo: ' +
+          esc(KPI_FILTRO_LABEL[state.invFiltro.pill] || "estado") +
+          " ×</button></div>";
+      }
       html += '<div class="list">';
-      html +=
-        '<div class="list-head grid-insumo"><div>Insumo</div><div class="col-hide-md">Tipo</div><div>Stock</div><div class="col-hide-sm">Mínimo</div><div class="col-hide-md">Costo unit.</div><div></div></div>';
+      html += LIST_HEAD_INSUMO;
       html += items.length
         ? items.map(insumoRowHTML).join("")
         : emptyRow("Ajusta el filtro o crea uno nuevo.");
       html += "</div>";
+
+      // Desplegable discreto con los insumos archivados (`activo = false`).
+      var inactivos = state.insumos
+        .filter(function (i) {
+          return !i.activo && insumoInactivoPasaBusqueda(i);
+        })
+        .sort(function (a, b) {
+          return String(a.nombre).localeCompare(String(b.nombre), "es");
+        });
+      if (inactivos.length) {
+        html +=
+          '<details class="hist"><summary>Inactivos · Archivados (' +
+          inactivos.length +
+          ')</summary><div class="list">' +
+          LIST_HEAD_INSUMO +
+          inactivos.map(insumoRowHTML).join("") +
+          "</div></details>";
+      }
     } else {
-      var mez = state.mezclas.filter(mezclaPasaFiltro);
-      html += '<div class="list">';
-      html +=
-        '<div class="list-head grid-mezcla"><div>Mezcla</div><div class="col-hide-md">Bolsa</div><div>Stock</div><div class="col-hide-sm">Costo/ml</div><div></div></div>';
-      html += mez.length
-        ? mez.map(mezclaRowHTML).join("")
-        : emptyRow("No hay mezclas con ese criterio.");
-      html += "</div>";
+      html += renderMezclasHTML();
     }
     region.innerHTML = html;
     syncInvActive();
+  }
+
+  function renderMezclasHTML() {
+    var q = state.mezFiltro.q.trim().toLowerCase();
+    var todas = state.mezclas.slice();
+    // Tabla principal: SOLO mezclas disponibles (`stock_ml > 0`), orden A–Z.
+    var disponibles = todas
+      .filter(function (m) {
+        return num(m.stock_ml) > 0 && mezclaPasaBusqueda(m, q) && mezclaPasaFiltroPill(m);
+      })
+      .sort(ordenarMezclas);
+    // Histórico: mezclas agotadas (`stock_ml <= 0`), orden A–Z.
+    var agotadas = todas
+      .filter(function (m) {
+        return num(m.stock_ml) <= 0 && mezclaPasaBusqueda(m, q);
+      })
+      .sort(ordenarMezclas);
+
+    var html = '<div class="list">';
+    html += LIST_HEAD_MEZCLA;
+    html += disponibles.length
+      ? disponibles.map(mezclaRowHTML).join("")
+      : emptyRow("No hay mezclas disponibles con ese criterio.");
+    html += "</div>";
+
+    if (agotadas.length) {
+      html +=
+        '<details class="hist"><summary>Histórico · Mezclas agotadas (' +
+        agotadas.length +
+        ')</summary><div class="list">' +
+        agotadas.map(mezclaRowHTML).join("") +
+        "</div></details>";
+    }
+    return html;
   }
 
   function syncInvActive() {
@@ -679,10 +848,15 @@
     $$(".kpi[data-filter]").forEach(function (k) {
       k.classList.toggle("is-active", k.getAttribute("data-filter") === state.invFiltro.pill);
     });
+    $$('.kpi[data-action="kpi-clear"]').forEach(function (k) {
+      k.classList.toggle(
+        "is-active",
+        !state.invFiltro.pill || state.invFiltro.pill === "todos"
+      );
+    });
   }
 
   function renderInventario() {
-    var sede = (getUser() || {}).sede_id;
     var esInsumos = state.invTab === "insumos";
     var enAlerta = state.insumos.filter(function (i) {
       return i.estado === "ALERTA";
@@ -697,8 +871,8 @@
     var html = "";
     html +=
       '<div class="section-head"><div><h1>Inventario</h1><div class="section-sub">' +
-      '<span class="pill pill--accent">Sede #' +
-      esc(sede) +
+      '<span class="pill pill--accent">' +
+      esc(nombreSede()) +
       "</span><span>" +
       state.insumos.length +
       " insumos · " +
@@ -712,7 +886,7 @@
 
     html +=
       '<div class="kpis">' +
-      kpiHTML("Total ítems", state.insumos.length + state.mezclas.length, "Insumos + mezclas", null) +
+      kpiClearHTML("Total ítems", state.insumos.length + state.mezclas.length, "Insumos + mezclas") +
       kpiHTML("En alerta", enAlerta, "Insumos ±25 % del mínimo", "warn", "alerta") +
       kpiHTML("Críticos / Agotados", criticos, "Insumos <75 % o en 0", "danger", "criticos") +
       kpiHTML("Volumen en mezclas", fmtVolumen(volumen), state.mezclas.length + " bolsas", null) +
@@ -815,21 +989,30 @@
       "</span></label>"
     );
   }
-  function subcatDatalist() {
-    var set = {};
-    state.insumos.forEach(function (i) {
-      if (i.subcategoria) set[i.subcategoria] = true;
+  function subcatEsConocida(tipo, valor) {
+    var lista = SUBCATEGORIAS[tipo] || [];
+    return lista.indexOf(valor) !== -1;
+  }
+  function subcatSelectOptions(tipo, valor) {
+    var lista = SUBCATEGORIAS[tipo] || [];
+    var conocida = !!valor && subcatEsConocida(tipo, valor);
+    var html = '<option value="">Sin subcategoría</option>';
+    lista.forEach(function (s) {
+      html +=
+        '<option value="' +
+        esc(s) +
+        '"' +
+        (conocida && s === valor ? " selected" : "") +
+        ">" +
+        esc(subcatLabel(s)) +
+        "</option>";
     });
-    return (
-      '<datalist id="subcat-list">' +
-      Object.keys(set)
-        .sort()
-        .map(function (s) {
-          return '<option value="' + esc(s) + '"></option>';
-        })
-        .join("") +
-      "</datalist>"
-    );
+    var esOtra = !!valor && !conocida;
+    html +=
+      '<option value="__otra__"' +
+      (esOtra ? " selected" : "") +
+      ">+ Otra personalizada…</option>";
+    return html;
   }
   function replaceInsumo(updated) {
     state.insumos = state.insumos.map(function (i) {
@@ -860,6 +1043,89 @@
     }
   }
 
+  function footInsumoDatosHtml(esNuevo) {
+    var html = "";
+    if (!esNuevo) {
+      html +=
+        '<button class="btn btn-danger" type="button" data-role="eliminar">Eliminar insumo</button>';
+    }
+    html += '<span class="spacer"></span>';
+    html +=
+      '<button class="btn btn-primary" type="button" data-role="guardar">' +
+      (esNuevo ? "Crear insumo" : "Guardar cambios") +
+      "</button>";
+    return html;
+  }
+
+  function eliminarInsumo(insumo, footEl, repintar) {
+    footEl.innerHTML = '<div class="confirm-note">Consultando el impacto…</div>';
+    api("/api/v1/admin/insumos/" + insumo.id + "/impacto")
+      .then(function (imp) {
+        var recetas = imp.recetas_afectadas || [];
+        var directos = imp.productos_directos_afectados || [];
+        var partes = [];
+        if (recetas.length) {
+          partes.push("<strong>Recetas:</strong> " + recetas.map(esc).join(", "));
+        }
+        if (directos.length) {
+          partes.push(
+            "<strong>Venta directa:</strong> " +
+              directos.map(esc).join(", ") +
+              " (se desactivarán)"
+          );
+        }
+        var aviso = partes.length
+          ? "<div>" + partes.join("<br>") + "</div>"
+          : "<div>No está asociado a ninguna receta ni producto.</div>";
+        var destino = imp.tiene_historial_contable
+          ? "Tiene historial contable: se <strong>archivará</strong> (no se borra el kardex)."
+          : "Se <strong>eliminará</strong> definitivamente del catálogo.";
+        footEl.innerHTML =
+          '<div class="confirm-box"><div>¿Eliminar «' +
+          esc(insumo.nombre) +
+          "»?</div>" +
+          aviso +
+          '<div style="margin-top:8px">' +
+          destino +
+          "</div>" +
+          '<div class="confirm-actions">' +
+          '<button class="btn btn-danger-solid btn-sm" type="button" data-role="confirmar">Sí, eliminar</button>' +
+          '<button class="btn btn-ghost btn-sm" type="button" data-role="cancelar">Cancelar</button>' +
+          "</div></div>";
+        footEl
+          .querySelector("[data-role='cancelar']")
+          .addEventListener("click", function () {
+            repintar();
+          });
+        var confirmar = footEl.querySelector("[data-role='confirmar']");
+        confirmar.addEventListener("click", function () {
+          btnLoading(confirmar, true);
+          api("/api/v1/admin/insumos/" + insumo.id, { method: "DELETE" })
+            .then(function (res) {
+              var archivado = res.accion === "ARCHIVADO";
+              toast(
+                archivado ? "Insumo archivado" : "Insumo eliminado",
+                res.mensaje,
+                archivado ? "warn" : "ok"
+              );
+              return cargarInsumos();
+            })
+            .then(function () {
+              closeDrawer();
+              render();
+            })
+            .catch(function (err) {
+              btnLoading(confirmar, false);
+              toast("No se pudo eliminar", err.message, "error");
+            });
+        });
+      })
+      .catch(function (err) {
+        repintar();
+        toast("No se pudo consultar el impacto", err.message, "error");
+      });
+  }
+
   function abrirDrawerInsumo(insumo) {
     var esNuevo = !insumo;
     var tab = esNuevo ? "datos" : "ajustar";
@@ -881,9 +1147,7 @@
         footHtml:
           tab === "ajustar"
             ? '<button class="btn btn-primary" type="button" data-role="aplicar">Aplicar ajuste</button>'
-            : '<button class="btn btn-primary" type="button" data-role="guardar">' +
-              (esNuevo ? "Crear insumo" : "Guardar cambios") +
-              "</button>",
+            : footInsumoDatosHtml(esNuevo),
         onMount: function (bodyEl, footEl) {
           if (tab === "ajustar") wireAjustar(bodyEl, footEl, "insumo", insumo);
           else wireDatosInsumo(bodyEl, footEl, insumo, esNuevo, pintar);
@@ -1063,7 +1327,13 @@
       optionsHTML(["UNIDAD", "ML", "GR"], UNIDAD_LABEL, i.unidad_medida || "UNIDAD") +
       "</select></label>" +
       '<label class="field"><span class="field-label">Subcategoría</span>' +
-      '<input id="f-subcategoria" type="text" maxlength="40" list="subcat-list" value="' +
+      '<select id="f-subcategoria">' +
+      subcatSelectOptions(i.tipo_insumo || "MATERIA_PRIMA", i.subcategoria || "") +
+      "</select></label>" +
+      '<label class="field" id="f-subcategoria-otra-field"' +
+      (i.subcategoria && !subcatEsConocida(i.tipo_insumo || "MATERIA_PRIMA", i.subcategoria) ? "" : " hidden") +
+      '><span class="field-label">Subcategoría personalizada</span>' +
+      '<input id="f-subcategoria-otra" type="text" maxlength="40" value="' +
       esc(i.subcategoria || "") +
       '"></label>' +
       '<label class="field"><span class="field-label">Proveedor</span>' +
@@ -1086,13 +1356,40 @@
       '<div class="section-label">Visibilidad</div><div class="form-grid">' +
       switchRow("f-visible", "Visible en Merma (TMA)", i.visible_en_merma !== false) +
       switchRow("f-activo", "Activo", i.activo !== false) +
-      "</div>" +
-      subcatDatalist()
+      "</div>"
     );
   }
 
   function wireDatosInsumo(bodyEl, footEl, insumo, esNuevo, repintar) {
     var btn = footEl.querySelector("[data-role='guardar']");
+    var tipoEl = bodyEl.querySelector("#f-tipo");
+    var subcatEl = bodyEl.querySelector("#f-subcategoria");
+    var otraField = bodyEl.querySelector("#f-subcategoria-otra-field");
+    var otraInput = bodyEl.querySelector("#f-subcategoria-otra");
+
+    function syncOtra() {
+      if (!subcatEl || !otraField) return;
+      var mostrar = subcatEl.value === "__otra__";
+      otraField.hidden = !mostrar;
+      if (mostrar && otraInput) otraInput.focus();
+    }
+    function valorSubcategoria() {
+      if (!subcatEl) return null;
+      if (subcatEl.value === "__otra__") {
+        var v = otraInput ? otraInput.value.trim() : "";
+        return v || null;
+      }
+      return subcatEl.value || null;
+    }
+    if (tipoEl && subcatEl) {
+      tipoEl.addEventListener("change", function () {
+        subcatEl.innerHTML = subcatSelectOptions(tipoEl.value, "");
+        syncOtra();
+      });
+    }
+    if (subcatEl) subcatEl.addEventListener("change", syncOtra);
+    syncOtra();
+
     btn.addEventListener("click", function () {
       var nombre = bodyEl.querySelector("#f-nombre").value.trim();
       if (!nombre) {
@@ -1101,9 +1398,9 @@
       }
       var payload = {
         nombre: nombre,
-        tipo_insumo: bodyEl.querySelector("#f-tipo").value,
+        tipo_insumo: tipoEl.value,
         unidad_medida: bodyEl.querySelector("#f-unidad").value,
-        subcategoria: bodyEl.querySelector("#f-subcategoria").value.trim() || null,
+        subcategoria: valorSubcategoria(),
         proveedor: bodyEl.querySelector("#f-proveedor").value.trim() || null,
         stock_minimo: String(num(bodyEl.querySelector("#f-min").value)),
         costo_promedio_unidad: String(num(bodyEl.querySelector("#f-costo").value)),
@@ -1129,6 +1426,13 @@
         toast("No se pudo guardar", err.message, "error");
       });
     });
+
+    var eliminar = footEl.querySelector("[data-role='eliminar']");
+    if (eliminar) {
+      eliminar.addEventListener("click", function () {
+        eliminarInsumo(insumo, footEl, repintar);
+      });
+    }
   }
 
   function datosMezclaHtml(mezcla, esNuevo) {
@@ -1326,7 +1630,6 @@
   }
 
   function renderProductos() {
-    var sede = (getUser() || {}).sede_id;
     var visibles = state.productos.filter(function (p) {
       return p.disponible_en_tma;
     }).length;
@@ -1340,8 +1643,8 @@
     var html = "";
     html +=
       '<div class="section-head"><div><h1>Productos</h1><div class="section-sub">' +
-      '<span class="pill pill--accent">Sede #' +
-      esc(sede) +
+      '<span class="pill pill--accent">' +
+      esc(nombreSede()) +
       "</span><span>" +
       state.productos.length +
       " productos en el catálogo</span></div></div>" +
@@ -1945,42 +2248,92 @@
       });
   }
 
-  function wireLogin() {
-    var form = $("#login-form");
-    if (!form) return;
-    form.addEventListener("submit", function (ev) {
-      ev.preventDefault();
-      var id = $("#login-identificador").value.trim();
-      var pass = $("#login-password").value;
-      if (!id || !pass) {
-        setLoginError("Completa el usuario y la contraseña.");
+  function autenticar(payload, btn) {
+    setLoginError("");
+    btnLoading(btn, true);
+    api("/api/v1/auth/admin-login", { method: "POST", body: payload, auth: false })
+      .then(function (res) {
+        saveSession(res.access_token, res.usuario);
+        var pin = $("#login-pin");
+        if (pin) pin.value = "";
+        var pass = $("#login-password");
+        if (pass) pass.value = "";
+        setLoginError("");
+        bootApp();
+      })
+      .catch(function (err) {
+        var msg =
+          err.status === 403
+            ? "Credenciales incorrectas, o la cuenta no es de administrador."
+            : err.message || "No se pudo iniciar sesión.";
+        setLoginError(msg);
+      })
+      .finally(function () {
+        btnLoading(btn, false);
+      });
+  }
+
+  function entrarConWeb() {
+    var idEl = $("#login-identificador");
+    var passEl = $("#login-password");
+    var id = idEl ? idEl.value.trim() : "";
+    var pass = passEl ? passEl.value : "";
+    if (!id || !pass) {
+      setLoginError("Completa el usuario y la contraseña.");
+      return;
+    }
+    autenticar({ username: id, password: pass }, $("#login-submit"));
+  }
+
+  function entrarConPin() {
+    var tgId = loginState.tgId;
+    if (!tgId) {
+      var raw = ($("#login-tg-id-input") || {}).value || "";
+      raw = raw.trim();
+      if (!/^\d+$/.test(raw)) {
+        setLoginError("Ingresa un Telegram ID válido.");
         return;
       }
-      var payload = { password: pass };
-      if (/^\d+$/.test(id)) payload.telegram_id = Number(id);
-      else payload.username = id;
+      tgId = Number(raw);
+    }
+    var pinEl = $("#login-pin");
+    var pin = pinEl ? pinEl.value : "";
+    if (!pin) {
+      setLoginError("Ingresa tu PIN de administrador.");
+      return;
+    }
+    autenticar({ telegram_id: tgId, password: pin }, $("#login-pin-submit"));
+  }
 
-      var btn = $("#login-submit");
-      setLoginError("");
-      btnLoading(btn, true);
-      api("/api/v1/auth/admin-login", { method: "POST", body: payload, auth: false })
-        .then(function (res) {
-          saveSession(res.access_token, res.usuario);
-          $("#login-password").value = "";
-          setLoginError("");
-          bootApp();
-        })
-        .catch(function (err) {
-          var msg =
-            err.status === 403
-              ? "Usuario o contraseña incorrectos, o la cuenta no es de administrador."
-              : err.message || "No se pudo iniciar sesión.";
-          setLoginError(msg);
-        })
-        .finally(function () {
-          btnLoading(btn, false);
-        });
-    });
+  function wireLogin() {
+    var form = $("#login-form");
+    if (form) {
+      form.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        if (loginState.mode === "telegram") entrarConPin();
+        else entrarConWeb();
+      });
+    }
+    var submitPin = $("#login-pin-submit");
+    if (submitPin) {
+      submitPin.addEventListener("click", function () {
+        entrarConPin();
+      });
+    }
+    var switchWeb = $("#login-switch-web");
+    if (switchWeb) {
+      switchWeb.addEventListener("click", function () {
+        setLoginError("");
+        aplicarModoLogin("web");
+      });
+    }
+    var switchTg = $("#login-switch-tg");
+    if (switchTg) {
+      switchTg.addEventListener("click", function () {
+        setLoginError("");
+        aplicarModoLogin("telegram");
+      });
+    }
   }
 
   function wireNav() {
@@ -2017,11 +2370,20 @@
     var action = target.getAttribute("data-action");
 
     if (action === "kpi-filter") {
+      var filtro = target.getAttribute("data-filter");
       state.invTab = "insumos";
-      state.invFiltro.pill = target.getAttribute("data-filter");
+      // Toggle: volver a pulsar el mismo KPI lo desactiva (vuelve a "todos").
+      state.invFiltro.pill = state.invFiltro.pill === filtro ? "todos" : filtro;
+      render();
+    } else if (action === "kpi-clear" || action === "clear-kpi") {
+      state.invTab = "insumos";
+      state.invFiltro.pill = "todos";
       render();
     } else if (action === "inv-tab") {
-      state.invTab = target.getAttribute("data-tab");
+      var tab = target.getAttribute("data-tab");
+      state.invTab = tab;
+      // La pestaña Insumos limpia el filtro de KPI/estado y muestra todo.
+      if (tab === "insumos") state.invFiltro.pill = "todos";
       render();
     } else if (action === "prod-tab") {
       state.prodTab = target.getAttribute("data-prodtab");
@@ -2093,6 +2455,9 @@
     wireNav();
     wireContent();
     wireDrawer();
+    leerParametrosLogin();
+    // Modo acceso rápido Telegram cuando se llega desde /admin_panel (?tg_id=…).
+    loginState.mode = loginState.tgId ? "telegram" : "web";
     var token = getToken();
     if (token && tokenValido(token)) {
       bootApp();

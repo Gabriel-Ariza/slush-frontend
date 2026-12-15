@@ -15,7 +15,8 @@
     href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="admin.css" />
+  <link rel="stylesheet" href="/admin/admin.css" />
+  <script src="/admin/admin.js" defer></script>
 </head>
 <body>
   <!-- ===================== LOGIN ===================== -->
@@ -29,36 +30,82 @@
         </div>
       </div>
 
-      <label class="field">
-        <span class="field-label">Usuario o Telegram ID</span>
-        <input
-          id="login-identificador"
-          name="identificador"
-          type="text"
-          inputmode="text"
-          placeholder="ana  ·  123456789"
-          autocomplete="username"
-          required
-        />
-      </label>
+      <!-- Modo acceso rápido desde Telegram (viene de /admin_panel con ?tg_id=…) -->
+      <div id="login-tg" hidden>
+        <div class="login-identity">
+          <span class="user-avatar" id="login-tg-avatar" aria-hidden="true"></span>
+          <div class="login-identity-meta">
+            <span class="login-identity-name" id="login-tg-user">Administrador</span>
+            <span class="muted" id="login-tg-id">Telegram ID: —</span>
+          </div>
+        </div>
 
-      <label class="field">
-        <span class="field-label">Contraseña o PIN</span>
-        <input
-          id="login-password"
-          name="password"
-          type="password"
-          placeholder="••••••"
-          autocomplete="current-password"
-          required
-        />
-      </label>
+        <label class="field" id="login-tg-id-field" hidden>
+          <span class="field-label">Telegram ID</span>
+          <input
+            id="login-tg-id-input"
+            name="telegram_id"
+            type="text"
+            inputmode="numeric"
+            placeholder="123456789"
+            autocomplete="off"
+          />
+        </label>
+
+        <label class="field">
+          <span class="field-label">PIN de administrador</span>
+          <input
+            id="login-pin"
+            name="pin"
+            type="password"
+            inputmode="numeric"
+            placeholder="••••"
+            autocomplete="off"
+          />
+        </label>
+
+        <button id="login-pin-submit" class="btn btn-primary btn-block" type="button">
+          Entrar al panel
+        </button>
+        <button id="login-switch-web" class="btn btn-quiet btn-block btn-sm" type="button">
+          Entrar con usuario y contraseña
+        </button>
+      </div>
+
+      <!-- Modo web directo (usuario + contraseña real) -->
+      <div id="login-web" hidden>
+        <label class="field">
+          <span class="field-label">Usuario</span>
+          <input
+            id="login-identificador"
+            name="identificador"
+            type="text"
+            inputmode="text"
+            placeholder="ana"
+            autocomplete="username"
+          />
+        </label>
+
+        <label class="field">
+          <span class="field-label">Contraseña</span>
+          <input
+            id="login-password"
+            name="password"
+            type="password"
+            placeholder="••••••"
+            autocomplete="current-password"
+          />
+        </label>
+
+        <button id="login-submit" class="btn btn-primary btn-block" type="submit">
+          Entrar al panel
+        </button>
+        <button id="login-switch-tg" class="btn btn-quiet btn-block btn-sm" type="button" hidden>
+          Acceso con Telegram ID + PIN
+        </button>
+      </div>
 
       <p id="login-error" class="login-error" role="alert" hidden></p>
-
-      <button id="login-submit" class="btn btn-primary btn-block" type="submit">
-        Entrar al panel
-      </button>
       <p class="login-foot muted">Acceso exclusivo para administradores de la sede.</p>
     </form>
   </section>
@@ -133,7 +180,5 @@
 
   <!-- ===================== TOASTS ===================== -->
   <div class="toast-region" id="toast-region" aria-live="polite"></div>
-
-  <script src="admin.js"></script>
 </body>
 </html>
