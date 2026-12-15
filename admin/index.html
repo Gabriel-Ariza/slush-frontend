@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <!--
+    Base URL de la API. Sobreescribe el valor por defecto de admin.js.
+    Cambia este `content` (o bórralo para usar el default del JS) según el entorno.
+  -->
+  <meta name="api-base-url" content="https://3-224-148-13.sslip.io" />
+  <title>Slush del Barrio · Admin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="admin.css" />
+</head>
+<body>
+  <!-- ===================== LOGIN ===================== -->
+  <section id="login-screen" class="login-screen">
+    <form id="login-form" class="login-card" autocomplete="off" novalidate>
+      <div class="login-brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <div>
+          <h1>Slush del Barrio</h1>
+          <p class="muted">Panel de administración</p>
+        </div>
+      </div>
+
+      <label class="field">
+        <span class="field-label">Usuario o Telegram ID</span>
+        <input
+          id="login-identificador"
+          name="identificador"
+          type="text"
+          inputmode="text"
+          placeholder="ana  ·  123456789"
+          autocomplete="username"
+          required
+        />
+      </label>
+
+      <label class="field">
+        <span class="field-label">Contraseña o PIN</span>
+        <input
+          id="login-password"
+          name="password"
+          type="password"
+          placeholder="••••••"
+          autocomplete="current-password"
+          required
+        />
+      </label>
+
+      <p id="login-error" class="login-error" role="alert" hidden></p>
+
+      <button id="login-submit" class="btn btn-primary btn-block" type="submit">
+        Entrar al panel
+      </button>
+      <p class="login-foot muted">Acceso exclusivo para administradores de la sede.</p>
+    </form>
+  </section>
+
+  <!-- ===================== APP ===================== -->
+  <div id="app" class="app-shell" hidden>
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="sidebar-brand-text">Slush del Barrio<small>Admin</small></span>
+      </div>
+
+      <nav class="nav" aria-label="Secciones">
+        <button class="nav-item" data-section="inventario" type="button">
+          <span class="nav-ico" aria-hidden="true">▦</span> Inventario
+        </button>
+        <button class="nav-item" data-section="productos" type="button">
+          <span class="nav-ico" aria-hidden="true">▤</span> Productos
+        </button>
+        <div class="nav-sep" aria-hidden="true"></div>
+        <button class="nav-item nav-item--soon" type="button" disabled>
+          <span class="nav-ico" aria-hidden="true">▧</span> Caja y Turnos
+          <span class="soon">Pronto</span>
+        </button>
+        <button class="nav-item nav-item--soon" type="button" disabled>
+          <span class="nav-ico" aria-hidden="true">▨</span> Reportes
+          <span class="soon">Pronto</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="user-block">
+          <span class="user-avatar" id="user-avatar" aria-hidden="true"></span>
+          <div class="user-meta">
+            <span class="user-name" id="user-name">—</span>
+            <span class="user-role muted" id="user-role">—</span>
+          </div>
+        </div>
+        <button id="logout-btn" class="btn btn-ghost btn-sm" type="button">
+          Cerrar sesión
+        </button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="content" id="content"></div>
+    </main>
+  </div>
+
+  <!-- ===================== DRAWER ===================== -->
+  <div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
+  <aside
+    class="drawer"
+    id="drawer"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="drawer-title"
+    aria-hidden="true"
+    hidden
+  >
+    <header class="drawer-head">
+      <div>
+        <p class="drawer-eyebrow" id="drawer-eyebrow">Editar</p>
+        <h2 id="drawer-title">Detalle</h2>
+      </div>
+      <button class="icon-btn" id="drawer-close" type="button" aria-label="Cerrar">✕</button>
+    </header>
+    <div class="drawer-tabs" id="drawer-tabs" hidden></div>
+    <div class="drawer-body" id="drawer-body"></div>
+    <footer class="drawer-foot" id="drawer-foot" hidden></footer>
+  </aside>
+
+  <!-- ===================== TOASTS ===================== -->
+  <div class="toast-region" id="toast-region" aria-live="polite"></div>
+
+  <script src="admin.js"></script>
+</body>
+</html>
