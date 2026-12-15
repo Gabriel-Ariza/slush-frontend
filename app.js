@@ -78,6 +78,7 @@
     categoryList: $("#category-list"),
     productSearch: $("#product-search"),
     menuEmpty: $("#menu-empty"),
+    menuFlavorsEmpty: $("#menu-flavors-empty"),
     menuUpdated: $("#menu-updated"),
     menuView: $("#menu-view"),
     cartView: $("#cart-view"),
@@ -273,12 +274,35 @@
   // Timestamp del último bootstrap aplicado (para el cooldown de la recarga silenciosa).
   let lastBootstrapAt = 0;
 
+  // Pila de toasts compactos: se ubican ARRIBA (nunca a pantalla completa), no
+  // bloquean clics/scroll y se cierran al tocarlos o solos a los ~2.5 s.
+  let toastHideTimer = null;
+
+  function ocultarToastRegion() {
+    if (elements.toastRegion.children.length > 0) return;
+    try {
+      if (
+        typeof elements.toastRegion.hidePopover === "function" &&
+        elements.toastRegion.matches(":popover-open")
+      ) {
+        elements.toastRegion.hidePopover();
+      }
+    } catch (error) {
+      /* sin soporte de Popover: no hay popover que cerrar */
+    }
+  }
+
   function showToast(message, type = "success") {
-    elements.toastRegion.replaceChildren();
     const toast = document.createElement("div");
     toast.className = `toast${type === "error" ? " is-error" : ""}`;
     toast.textContent = message;
-    elements.toastRegion.append(toast);
+    // Cerrable al tocarlo (móvil): libera el mensaje sin esperar el temporizador.
+    const cerrar = () => {
+      toast.remove();
+      ocultarToastRegion();
+    };
+    toast.addEventListener("click", cerrar);
+    elements.toastRegion.replaceChildren(toast);
     // Top-layer (Popover): el toast se muestra SIEMPRE por encima de modales y
     // bottom-sheets (los `<dialog>` nativos ganan a cualquier z-index). Si el
     // webview no soporta Popover, cae al z-index alto (--z-toast).
@@ -292,7 +316,8 @@
     } catch (error) {
       /* sin soporte de Popover: se mantiene el z-index alto */
     }
-    window.setTimeout(() => toast.remove(), 3600);
+    window.clearTimeout(toastHideTimer);
+    toastHideTimer = window.setTimeout(cerrar, 2500);
   }
 
   function setServiceStatus(message, isError = false) {
@@ -1255,6 +1280,9 @@
     elements.menuUpdated.textContent = data.fecha_servicio
       ? `Disponibilidad del ${data.fecha_servicio}`
       : "Disponibilidad actual";
+    // Aviso claro en Menú cuando NO hay sabores/tanques activos cargados.
+    const haySaboresActivos = state.flavors.some((item) => item.available);
+    if (elements.menuFlavorsEmpty) elements.menuFlavorsEmpty.hidden = haySaboresActivos;
     renderCategories();
     renderProducts();
     renderCart();
@@ -1494,7 +1522,7 @@
       if (!confirmando) {
         const hint = document.createElement("p");
         hint.className = "field-hint";
-        hint.textContent = "Rellenas o combinas por encima (boleo) sin vaciar la máquina. Ingresa los ml agregados con taza medidora.";
+        hint.textContent = "Rellenas o combinas por encima sin vaciar la máquina. Ingresa los ml agregados con taza medidora.";
         panel.append(hint);
 
         const opciones = state.mezclas.filter(
@@ -1548,7 +1576,7 @@
         const modoCopy = document.createElement("span");
         modoCopy.className = "choice-copy";
         const modoStrong = document.createElement("strong");
-        modoStrong.textContent = "Rellenar y combinar encima (boleo)";
+        modoStrong.textContent = "Rellenar y combinar encima";
         const modoSmall = document.createElement("small");
         modoSmall.textContent = "Conserva el remanente del sabor anterior en el tanque.";
         modoCopy.append(modoStrong, modoSmall);
@@ -1635,6 +1663,8 @@
                 // Autocompleta con la capacidad estándar (o el stock si es parcial).
                 const cap = Number(m.capacidad_bolsa_ml) || stock;
                 mlInput.value = String(Math.max(1, Math.round(Math.min(cap, stock))));
+                // La vista previa se actualiza YA (no se queda en "+ 0 ml").
+                actualizarPreview();
                 renderLista();
               });
               list.append(card);

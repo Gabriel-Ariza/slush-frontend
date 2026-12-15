@@ -62,6 +62,11 @@
             <span class="updated-label" id="menu-updated">Menú del día</span>
           </div>
 
+          <div id="menu-flavors-empty" class="menu-notice" hidden>
+            <span class="menu-notice-icon" aria-hidden="true">🛢️</span>
+            <p>No hay sabores cargados en este momento. Pídele al administrador que ejecute <code>/abrir_tanque</code> en Telegram.</p>
+          </div>
+
           <label class="search-box">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg>
             <input id="product-search" type="search" placeholder="Buscar producto…" autocomplete="off">
@@ -182,7 +187,7 @@
           <div id="tanks-empty" class="empty-state" hidden>
             <span class="empty-icon">🛢️</span>
             <h3>Sin tanques activos</h3>
-            <p id="tanks-empty-hint">Todos los tanques están cerrados. Usa /abrir_maquina en Telegram para cargar un sabor.</p>
+            <p id="tanks-empty-hint">Todos los tanques están cerrados. Ejecuta /abrir_tanque en Telegram para cargar un sabor.</p>
           </div>
         </section>
 

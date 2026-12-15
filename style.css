@@ -197,10 +197,18 @@ textarea::placeholder, input::placeholder { color: #a3aca5; }
 .quantity-row small { color: var(--muted); font-size: 10px; }
 .dialog-footer { display: block; padding: 14px 22px calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--surface); }
 .button-block { width: 100%; }
-.toast-region { position: fixed; z-index: var(--z-toast); right: 16px; bottom: calc(18px + env(safe-area-inset-bottom)); left: 16px; display: grid; justify-items: center; pointer-events: none; margin: 0; padding: 0; border: 0; background: transparent; }
-.toast { position: relative; z-index: var(--z-toast); max-width: 440px; padding: 12px 16px; border-radius: 12px; background: #24372d; color: white; box-shadow: var(--shadow); font-size: 12px; line-height: 1.45; animation: toast-in .18s ease-out; }
+/* Toast compacto ARRIBA (nunca a pantalla completa): no bloquea clics ni scroll.
+   `[popover]` trae estilos nativos (position:fixed; inset:0; margin:auto;
+   padding/background/overflow del UA) que se resetean EXPLÍCITAMENTE aquí. */
+.toast-region { position: fixed; inset: auto; top: calc(12px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(calc(100vw - 24px), 420px); height: auto; display: grid; justify-items: center; margin: 0; padding: 0; border: 0; background: transparent; overflow: visible; pointer-events: none; z-index: var(--z-toast); }
+.toast { width: fit-content; max-width: 100%; padding: 10px 14px; border-radius: 12px; background: #1f4d3a; color: #fff; box-shadow: var(--shadow); font-size: 12.5px; line-height: 1.4; pointer-events: auto; cursor: pointer; animation: toast-in .18s ease-out; }
 .toast.is-error { background: #8f3933; }
-@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
+/* Aviso de sabores en Menú (cuando no hay tanques activos cargados). */
+.menu-notice { display: flex; align-items: flex-start; gap: 11px; margin-bottom: 15px; padding: 13px 15px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); }
+.menu-notice-icon { flex: 0 0 auto; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 11px; background: var(--brand-soft); font-size: 18px; }
+.menu-notice p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.menu-notice code { padding: 1px 5px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface-soft); color: var(--brand); font-size: 11px; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 
 @media (min-width: 620px) {
