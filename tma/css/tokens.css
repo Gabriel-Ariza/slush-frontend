@@ -1,0 +1,37 @@
+/* ===========================================================================
+   tokens.css — Tokens de diseño (:root) y base/reset de la Mini App.
+   Debe cargarse PRIMERO (define variables y normaliza el documento).
+   =========================================================================== */
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap');
+
+:root {
+  color-scheme: light;
+  --page: #f5f6f3;
+  --surface: #ffffff;
+  --surface-soft: #f0f2ee;
+  --ink: #202b26;
+  --muted: #78827c;
+  --line: #e4e9e3;
+  --brand: #245b46;
+  --brand-strong: #194a37;
+  --brand-soft: #e8f1eb;
+  --accent: #d6a35d;
+  --danger: #b84a42;
+  --shadow: 0 12px 32px rgba(31, 48, 39, .07);
+  --radius: 18px;
+  /* Capas de apilamiento: el toast SIEMPRE por encima de modales/bottom-sheets. */
+  --z-nav: 900;
+  --z-sheet: 1200;
+  --z-modal: 1100;
+  --z-toast: 2000;
+  font-family: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; background: var(--page); color: var(--ink); }
+button, input, textarea { font: inherit; }
+button { cursor: pointer; }
+button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid rgba(36, 91, 70, .25); outline-offset: 2px; }
+[hidden] { display: none !important; }

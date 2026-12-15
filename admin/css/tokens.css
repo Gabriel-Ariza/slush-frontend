@@ -1,0 +1,111 @@
+/* ==========================================================================
+   Slush del Barrio · Admin Panel
+   tokens.css — Variables de diseño y base/reset global.
+   ========================================================================== */
+
+:root {
+  --bg: #f6f7f5;
+  --surface: #ffffff;
+  --surface-2: #fbfcfa;
+  --border: #e5e8e3;
+  --border-strong: #d6dad3;
+  --text: #17211c;
+  --text-2: #647069;
+  --text-3: #8a948d;
+  --accent: #1f4d3a;
+  --accent-hover: #163a2b;
+  --accent-soft: #e9f0ea;
+
+  /* Semáforo pastel */
+  --ok-bg: #e8f3ec;
+  --ok-fg: #1f4d3a;
+  --ok-bd: #cbe1d3;
+  --alerta-bg: #fcf3e0;
+  --alerta-fg: #8a5a00;
+  --alerta-bd: #e8d9ac;
+  --critico-bg: #fbe9e6;
+  --critico-fg: #a53a2b;
+  --critico-bd: #f0cdc5;
+  --agotado-bg: #f5e2df;
+  --agotado-fg: #8f2c1e;
+  --agotado-bd: #e7c3bb;
+
+  --shadow-sm: 0 1px 2px rgba(23, 33, 28, 0.04);
+  --shadow-md: 0 6px 20px rgba(23, 33, 28, 0.08);
+  --shadow-lg: 0 24px 60px rgba(23, 33, 28, 0.18);
+
+  --radius: 12px;
+  --radius-sm: 9px;
+  --radius-pill: 999px;
+  --sidebar-w: 232px;
+  --drawer-w: 480px;
+
+  --z-nav: 40;
+  --z-drawer: 1200;
+  --z-backdrop: 1100;
+  --z-toast: 2000;
+
+  --font: "Manrope", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+/* El atributo `hidden` debe ocultar SIEMPRE (login, app, drawer, secciones). */
+[hidden] {
+  display: none !important;
+}
+
+button {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+.muted {
+  color: var(--text-2);
+}
+
+.tnum,
+.kpi-value,
+.amount,
+.stock-value,
+input[type="number"] {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}

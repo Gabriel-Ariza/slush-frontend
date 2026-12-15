@@ -1,0 +1,131 @@
+/* ===========================================================================
+   operations.css — Vistas operativas (Tanques y Merma), banner de caja y
+   bottom-sheet ligero. Las media queries van al FINAL para ganar la cascada
+   sobre tokens/layout/pos (igual que el orden responsive del Panel Admin).
+   =========================================================================== */
+/* ------------------------------------------------------------------ */
+/* Fase 3.3 — Vista Tanques (visible solo para ADMIN/SUPER_ADMIN) */
+/* ------------------------------------------------------------------ */
+/* Fase 3.3 — el switch de cabecera Comandas|Tanques se reemplazó por la barra inferior. */
+.tank-list { display: grid; gap: 11px; }
+.tank-card { min-height: 84px; display: flex; flex-direction: column; gap: 6px; padding: 15px 16px; border: 1px solid var(--line); border-radius: 15px; background: var(--surface); text-align: left; transition: border-color .15s, transform .15s; }
+.tank-card:active { transform: scale(.99); }
+.tank-card:hover { border-color: #b8c9bd; }
+.tank-card-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.tank-name { font: 700 14px/1.3 Manrope, sans-serif; }
+/* Píldora tintada con el color real del sabor + barra de nivel (UX Fase 3.3). */
+.tank-pill { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; padding: 4px 10px; border-radius: 999px; font: 700 12px Manrope, sans-serif; white-space: nowrap; background-color: color-mix(in srgb, var(--flavor-color, var(--brand)) 14%, #FFFFFF); color: color-mix(in srgb, var(--flavor-color, var(--brand)) 72%, #111827); }
+.tank-pill-dot { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background-color: var(--flavor-color, var(--brand)); }
+.tank-meta-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.tank-sub { color: var(--muted); font-size: 10px; }
+.tank-level { display: block; width: 100%; height: 6px; border-radius: 999px; background: #eef0ed; overflow: hidden; }
+.tank-level-fill { display: block; height: 100%; border-radius: 999px; background: var(--flavor-color, var(--brand)); transition: width .2s ease; }
+.tank-alert { flex-shrink: 0; padding: 3px 9px; border-radius: 999px; font: 700 10px Manrope, sans-serif; white-space: nowrap; }
+.tank-alert.is-low { background: #FEF3C7; color: #B45309; }
+.tank-alert.is-empty { background: #f6e3e1; color: var(--danger); }
+.tank-action-tabs { display: flex; gap: 6px; padding: 16px 0 4px; }
+.tank-action-tab { flex: 1; min-height: 42px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); color: var(--muted); font-size: 12px; font-weight: 800; }
+.tank-action-tab.is-active { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); }
+.tank-action-body { display: grid; gap: 11px; padding: 14px 0 20px; }
+.recarga-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.tank-manual-row { display: flex; align-items: center; gap: 9px; }
+.tank-manual-row .money-field { flex: 1; min-width: 0; }
+.field-label-inline { color: var(--ink); font-size: 12px; font-weight: 700; }
+/* Selector moderno de "Cambiar sabor" (sin <select> nativo): búsqueda + tarjetas. */
+.flavor-search { width: 100%; height: 46px; padding: 0 14px; border: 1px solid var(--line); border-radius: 11px; background: #fbfcfa; color: var(--ink); font-size: 13px; }
+.flavor-search:focus { border-color: var(--brand); outline: none; }
+.flavor-picker { display: flex; flex-direction: column; gap: 8px; max-height: 240px; overflow-y: auto; margin-top: 10px; padding: 2px; }
+.flavor-picker-card { width: 100%; text-align: left; }
+.flavor-picker-card.is-selected { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 6%, #FFFFFF); }
+.flavor-picker-card.is-selected .flavor-radio { border-color: var(--brand); }
+.flavor-picker-card.is-selected .flavor-radio::after { transform: scale(1); }
+.flavor-picker-card:disabled { opacity: .6; cursor: not-allowed; }
+.flavor-avail.is-nostock { background-color: #F1F3F0; color: #78827c; }
+.tank-title-dot { display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; background: var(--flavor-color, var(--brand)); vertical-align: middle; }
+.confirm-summary { margin: 0; padding: 13px 14px; border: 1px solid var(--brand); border-radius: 12px; background: var(--brand-soft); color: var(--ink); font-size: 12.5px; line-height: 1.5; }
+
+/* Fase 3.4 — Banner de estado de caja (caja cerrada / jornada prolongada). */
+.caja-banner {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 16px;
+  font-size: 0.85rem;
+  line-height: 1.35;
+  border-bottom: 1px solid transparent;
+}
+.caja-banner strong { font-size: 0.95rem; }
+.caja-banner.caja-cerrada {
+  background: #fef2f2;
+  color: #991b1b;
+  border-bottom-color: #fecaca;
+}
+.caja-banner.caja-prolongada {
+  background: #fffbeb;
+  color: #92400e;
+  border-bottom-color: #fde68a;
+}
+
+/* ------------------------------------------------------------------ */
+/* Fase 3.4 — Vista Merma (solo ADMIN/SUPER_ADMIN) + bottom-sheet ligero */
+/* ------------------------------------------------------------------ */
+.merma-list { display: grid; gap: 11px; }
+.merma-card { min-height: 74px; display: flex; flex-direction: column; gap: 5px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 15px; background: var(--surface); text-align: left; transition: border-color .15s, transform .15s; }
+.merma-card:active { transform: scale(.99); }
+.merma-card:hover { border-color: #b8c9bd; }
+.merma-card-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.merma-name { font: 700 14px/1.3 Manrope, sans-serif; }
+.merma-sub { color: var(--muted); font-size: 10px; }
+.merma-qty { flex-shrink: 0; padding: 4px 10px; border-radius: 999px; font: 700 12px Manrope, sans-serif; white-space: nowrap; background-color: color-mix(in srgb, var(--flavor-color, var(--brand)) 14%, #FFFFFF); color: color-mix(in srgb, var(--flavor-color, var(--brand)) 72%, #111827); }
+.merma-qty.is-ok { background: #E8F5EC; color: #15803D; }
+.merma-qty.is-low { background: #FEF3C7; color: #B45309; }
+.merma-qty.is-critical { background: #FEE2E2; color: #B91C1C; }
+.merma-qty.is-nostock { background: #F1F3F0; color: var(--muted); }
+.merma-search { width: 100%; height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 11px; background: #fbfcfa; color: var(--ink); font-size: 13px; margin-bottom: 4px; }
+
+/* Bottom-sheet ultraligero (no nativo <dialog>): por debajo del toast. */
+.sheet { position: fixed; inset: 0; z-index: var(--z-sheet); }
+.sheet-backdrop { position: absolute; inset: 0; background: rgba(18, 30, 23, .48); backdrop-filter: blur(3px); }
+.sheet-panel { position: absolute; right: 0; bottom: 0; left: 0; max-height: 88dvh; display: flex; flex-direction: column; margin: 0 auto; width: min(100%, 560px); padding-bottom: env(safe-area-inset-bottom); border-radius: 22px 22px 0 0; background: var(--surface); color: var(--ink); box-shadow: 0 -18px 60px #14251d40; animation: sheet-in .2s ease-out; }
+@keyframes sheet-in { from { transform: translateY(14px); opacity: .6; } to { transform: translateY(0); opacity: 1; } }
+.sheet-handle { width: 38px; height: 4px; margin: 10px auto 0; border-radius: 5px; background: #dce2dc; }
+.sheet-header { display: flex; justify-content: space-between; gap: 12px; padding: 14px 20px 12px; border-bottom: 1px solid var(--line); }
+.sheet-header h3 { margin: 0 0 4px; font-size: 19px; }
+.sheet-body { overflow-y: auto; padding: 16px 20px calc(18px + env(safe-area-inset-bottom)); display: grid; gap: 12px; }
+.sheet-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { padding: 9px 14px; border: 1px solid var(--line); border-radius: 30px; background: var(--surface); color: var(--muted); font-size: 12px; font-weight: 700; }
+.chip.is-active { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); }
+.stepper { display: flex; align-items: center; justify-content: center; gap: 14px; }
+.stepper-button { width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font-size: 22px; font-weight: 700; }
+.stepper-output { min-width: 64px; text-align: center; font: 800 22px Manrope, sans-serif; }
+
+/* ------------------------------------------------------------------ */
+/* Media queries responsive (AL FINAL para ganar la cascada sobre tokens/
+   layout/pos, mismo criterio que el `responsive.css` del Panel Admin). */
+/* ------------------------------------------------------------------ */
+@media (min-width: 620px) {
+  .app-shell { padding-right: 30px; padding-left: 30px; }
+  .product-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .product-card { min-height: 155px; padding: 18px; }
+  .cart-line { padding: 17px 19px; }
+}
+@media (max-width: 390px) {
+  .app-shell { padding-right: 15px; padding-left: 15px; }
+  .welcome-row { align-items: start; flex-direction: column; }
+  .service-indicator { align-self: flex-start; }
+  .section-heading { align-items: start; flex-direction: column; }
+  .dialog-footer { align-items: stretch; }
+  .dialog-footer .button { flex: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+/* Barra inferior con 4 pestañas en móviles estrechos (360px+). */
+@media (max-width: 400px) {
+  .bottom-nav-label { font-size: 10px; }
+  .bottom-nav-tab { font-size: 10px; padding: 6px 1px; }
+  .bottom-nav-icon { width: 20px; height: 20px; }
+}

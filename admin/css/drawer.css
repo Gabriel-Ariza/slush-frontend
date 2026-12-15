@@ -1,0 +1,342 @@
+/* ==========================================================================
+   Slush del Barrio · Admin Panel
+   drawer.css — Drawer lateral, ajuste de stock, editor de receta y preview TMA.
+   ========================================================================== */
+
+/* ==========================================================================
+   Drawer (slide-over)
+   ========================================================================== */
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(23, 33, 28, 0.34);
+  opacity: 0;
+  transition: opacity 0.22s ease;
+  z-index: var(--z-backdrop);
+}
+.drawer-backdrop.is-open {
+  opacity: 1;
+}
+.drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  height: 100vh;
+  width: var(--drawer-w);
+  max-width: 92vw;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+  z-index: var(--z-drawer);
+  display: flex;
+  flex-direction: column;
+  transform: translateX(100%);
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.drawer.is-open {
+  transform: translateX(0);
+}
+.drawer-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.drawer-eyebrow {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  margin-bottom: 3px;
+}
+.drawer-head h2 {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.drawer-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 12px 20px 0;
+}
+.drawer-tabs button {
+  border: none;
+  background: transparent;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.drawer-tabs button.is-active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+.drawer-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 20px 24px;
+}
+.drawer-foot {
+  border-top: 1px solid var(--border);
+  padding: 14px 20px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--surface-2);
+}
+.drawer-foot .spacer {
+  flex: 1;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 14px;
+}
+.form-grid .span-2 {
+  grid-column: 1 / -1;
+}
+.section-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  margin: 18px 0 10px;
+}
+.section-label.first {
+  margin-top: 0;
+}
+
+/* Stock destacado + ajuste */
+.stock-hero {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+  text-align: center;
+  margin-bottom: 18px;
+}
+.stock-hero .stock-value {
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.stock-hero .stock-unit {
+  font-size: 13px;
+  color: var(--text-2);
+  font-weight: 600;
+}
+.stock-hero .stock-label {
+  font-size: 11.5px;
+  color: var(--text-3);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 6px;
+}
+
+.mode-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.mode-opt {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  text-align: left;
+  background: var(--surface);
+  transition: all 0.14s ease;
+}
+.mode-opt strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+}
+.mode-opt span {
+  font-size: 11px;
+  color: var(--text-3);
+}
+.mode-opt.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.mode-opt.is-active strong {
+  color: var(--accent);
+}
+
+.preview-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--accent-soft);
+  border: 1px solid #cfe0d4;
+  border-radius: var(--radius-sm);
+  padding: 10px 13px;
+  margin: 4px 0 14px;
+}
+.preview-line .label {
+  font-size: 12.5px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.preview-line .value {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.preview-line.is-neg {
+  background: var(--critico-bg);
+  border-color: var(--critico-bd);
+}
+.preview-line.is-neg .label,
+.preview-line.is-neg .value {
+  color: var(--critico-fg);
+}
+
+.quick-chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+/* ==========================================================================
+   Editor de receta
+   ========================================================================== */
+.receta {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.receta-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px 96px 40px 30px;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.receta-row:last-child {
+  border-bottom: none;
+}
+.receta-row--head {
+  background: var(--surface-2);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.receta-name {
+  min-width: 0;
+}
+.receta-name .nm {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.receta-name .mt {
+  font-size: 11px;
+  color: var(--text-3);
+}
+.receta-row input[type="number"] {
+  padding: 6px 8px;
+  font-size: 13px;
+}
+.receta-actions {
+  display: flex;
+  justify-content: center;
+}
+.receta-empty {
+  padding: 20px;
+  text-align: center;
+  color: var(--text-3);
+  font-size: 12.5px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+}
+.add-insumo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 92px auto;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+}
+.mini-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-2);
+  font-weight: 600;
+  cursor: pointer;
+  justify-content: center;
+}
+.mini-toggle input {
+  accent-color: var(--accent);
+  width: 15px;
+  height: 15px;
+}
+.unit-tag {
+  font-size: 11px;
+  color: var(--text-3);
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   Vista previa TMA
+   ========================================================================== */
+.tma-preview {
+  background: linear-gradient(160deg, #eef3ee, #f6f7f5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+  margin-bottom: 16px;
+}
+.tma-preview .cap {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  margin-bottom: 10px;
+}
+.tma-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 13px 14px;
+  max-width: 260px;
+  box-shadow: var(--shadow-sm);
+}
+.tma-card.is-off {
+  opacity: 0.72;
+}
+.tma-card .tc-name {
+  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: -0.01em;
+}
+.tma-card .tc-price {
+  font-size: 18px;
+  font-weight: 700;
+  margin: 8px 0 10px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+.tma-card .tc-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}

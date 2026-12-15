@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <!--
-    Base URL de la API. Sobreescribe el valor por defecto de admin.js.
+    Base URL de la API. Sobreescribe el valor por defecto de config.js.
     Cambia este `content` (o bórralo para usar el default del JS) según el entorno.
   -->
   <meta name="api-base-url" content="https://3-224-148-13.sslip.io" />
@@ -15,8 +15,16 @@
     href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/admin/admin.css" />
-  <script src="/admin/admin.js" defer></script>
+  <!-- Hojas de estilo modulares: se cargan en paralelo y en orden de cascada. -->
+  <link rel="stylesheet" href="/admin/css/tokens.css" />
+  <link rel="stylesheet" href="/admin/css/components.css" />
+  <link rel="stylesheet" href="/admin/css/layout.css" />
+  <link rel="stylesheet" href="/admin/css/drawer.css" />
+  <link rel="stylesheet" href="/admin/css/viability.css" />
+  <link rel="stylesheet" href="/admin/css/responsive.css" />
+  <!-- Entry point ES Modules (rutas absolutas para /admin y /admin/ en Vercel). -->
+  <script type="module" src="/admin/js/main.js"></script>
+
 </head>
 <body>
   <!-- ===================== LOGIN ===================== -->

@@ -1,0 +1,91 @@
+/* ==========================================================================
+   Slush del Barrio · Admin Panel
+   responsive.css — Media queries. Se cargan al final para ganar la cascada
+   frente a las reglas base de componentes/layout/drawer.
+   ========================================================================== */
+
+@media (max-width: 1180px) {
+  .kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .grid-insumo,
+  .grid-mezcla,
+  .grid-producto {
+    grid-template-columns: minmax(0, 1.6fr) 120px minmax(140px, 1fr) 24px;
+  }
+  .col-hide-md {
+    display: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .app-shell {
+    grid-template-columns: 1fr;
+  }
+  .sidebar {
+    position: static;
+    height: auto;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 12px 14px;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .sidebar-brand {
+    padding: 0 8px 0 0;
+  }
+  .nav {
+    flex-direction: row;
+    flex: 1;
+    gap: 4px;
+  }
+  .nav-sep,
+  .nav-item--soon,
+  .soon {
+    display: none;
+  }
+  .sidebar-foot {
+    border-top: none;
+    padding-top: 0;
+    flex-direction: row;
+    align-items: center;
+  }
+  .user-meta {
+    display: none;
+  }
+  .content {
+    padding: 18px 16px 60px;
+  }
+  .kpis,
+  .kpis--3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .grid-insumo,
+  .grid-mezcla,
+  .grid-producto {
+    grid-template-columns: minmax(0, 1fr) auto 24px;
+    gap: 10px;
+  }
+  .col-hide-sm {
+    display: none;
+  }
+  .filter-right {
+    margin-left: 0;
+    width: 100%;
+  }
+  .filter-right select {
+    width: 100%;
+  }
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+  .receta-row {
+    grid-template-columns: minmax(0, 1fr) 72px 30px;
+  }
+  .receta-row .col-afecta,
+  .receta-row--head .col-afecta {
+    display: none;
+  }
+}
