@@ -374,16 +374,25 @@ function subcatOptions(sel) {
 
 /**
  * Busca el producto compuesto de 16 oz (base de la proyección neta).
- * @returns {Object|null} Producto "…16oz…" o `null`.
+ * @returns {Object|null} Producto "…16oz…" (o con receta líquida de 473 ml) o `null`.
  */
 export function producto16oz() {
-  let found = null;
-  state.productos.forEach((p) => {
-    if (p.categoria !== "COMPUESTO") return;
-    const n = String(p.nombre || "").toLowerCase();
-    if ((n.indexOf("16oz") !== -1 || n.indexOf("16 oz") !== -1) && !found) found = p;
-  });
-  return found;
+  // 1) Preferencia: un COMPUESTO cuyo nombre mencione "16oz"/"16 oz" (tolera el typo "160z").
+  const porNombre = state.productos.find(
+    (p) => p.categoria === "COMPUESTO" && /16\s*[o0]z/i.test(String(p.nombre || ""))
+  );
+  if (porNombre) return porNombre;
+  // 2) Respaldo: primer COMPUESTO activo cuya receta líquida sea de 473 ml (16 oz).
+  return (
+    state.productos.find(
+      (p) =>
+        p.categoria === "COMPUESTO" &&
+        p.activo !== false &&
+        (p.receta || []).some(
+          (r) => r.es_liquido_tanque && Math.round(num(r.cantidad_requerida)) === 473
+        )
+    ) || null
+  );
 }
 
 /**
@@ -404,7 +413,7 @@ export function costoInsumosSinLiquido(p) {
 /**
  * Proyección neta de granizados de 16 oz a partir del volumen de mezclas.
  * @param {number} totalMl Volumen total disponible en ml.
- * @returns {{cantidad:number, ml16oz:number, precio:number, costoSinLiquido:number, netoPorVaso:number, neto:number}}
+ * @returns {{cantidad:number, ml16oz:number, precio:number, costoSinLiquido:number, netoPorVaso:number, neto:number, sinInsumos:boolean, nota:string}}
  *   Métricas de la proyección (base 473 ml si no hay receta de 16 oz).
  */
 export function proyeccion16oz(totalMl) {
@@ -420,7 +429,9 @@ export function proyeccion16oz(totalMl) {
   const cantidad = Math.floor(num(totalMl) / ml16);
   const precio = p ? num(p.precio_venta) : 0;
   const costoSinLiquido = costoInsumosSinLiquido(p);
+  // Sin insumos no líquidos el neto por vaso sigue siendo el precio (no cae a $0).
   const netoPorVaso = Math.max(0, precio - costoSinLiquido);
+  const sinInsumos = !!p && !(p.receta || []).some((r) => !r.es_liquido_tanque);
   return {
     cantidad,
     ml16oz: ml16,
@@ -428,6 +439,8 @@ export function proyeccion16oz(totalMl) {
     costoSinLiquido,
     netoPorVaso,
     neto: cantidad * netoPorVaso,
+    sinInsumos,
+    nota: sinInsumos ? "Sin insumos cargados en receta 16oz" : "",
   };
 }
 
@@ -483,7 +496,8 @@ export function kpisMezclasHTML() {
     fmtMoney(proy.netoPorVaso) +
     " neto × " +
     proy.cantidad +
-    " unidades.";
+    " unidades." +
+    (proy.nota ? " · " + proy.nota : "");
   return (
     kpiClearHTML("Total bolsas", bolsas, fmtMoney(valor) + " en inventario") +
     kpiHTML("En alerta", enAlerta, "Mezclas ±25 % del mínimo", "warn", "alerta") +

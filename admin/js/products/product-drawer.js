@@ -27,6 +27,7 @@ function draftFrom(p) {
       activo: true,
       descuenta_tanque: true,
       insumo_directo_id: null,
+      orden_menu: null,
       receta: [
         {
           insumo_id: null,
@@ -46,6 +47,7 @@ function draftFrom(p) {
     activo: p.activo,
     descuenta_tanque: !!p.descuenta_tanque,
     insumo_directo_id: p.insumo_directo_id,
+    orden_menu: p.orden_menu != null ? p.orden_menu : null,
     receta: (p.receta || []).map((r) => ({
       insumo_id: r.insumo_id,
       es_liquido_tanque: !!r.es_liquido_tanque,
@@ -243,6 +245,11 @@ function productoFormHtml(draft) {
     '<input id="p-precio" type="number" step="any" min="0" value="' +
     esc(draft.precio_venta) +
     '"></label>';
+  html +=
+    '<label class="field"><span class="field-label">Orden en menú (opcional)</span>' +
+    '<input id="p-orden" type="number" step="1" min="1" placeholder="Auto (por ventas)" value="' +
+    esc(draft.orden_menu != null ? draft.orden_menu : "") +
+    `"></label>`;
   html += "</div>";
 
   html +=
@@ -365,6 +372,13 @@ function wireProducto(bodyEl, footEl, draft, esNuevo, repintar) {
     precioEl.addEventListener("input", () => {
       draft.precio_venta = num(precioEl.value);
       pintarPreview();
+    });
+  }
+  const ordenEl = bodyEl.querySelector("#p-orden");
+  if (ordenEl) {
+    ordenEl.addEventListener("input", () => {
+      const v = parseInt(ordenEl.value, 10);
+      draft.orden_menu = Number.isFinite(v) && v >= 1 ? v : null;
     });
   }
   if (activoEl) {
@@ -496,6 +510,7 @@ async function guardarProducto(draft, esNuevo, btn) {
     activo: !!draft.activo,
     descuenta_tanque: draft.categoria === "COMPUESTO" ? !!draft.descuenta_tanque : false,
     insumo_directo_id: draft.categoria === "DIRECTO" ? draft.insumo_directo_id : null,
+    orden_menu: draft.orden_menu != null ? draft.orden_menu : null,
   };
   const receta = draft.receta.map((r) => ({
     insumo_id: r.es_liquido_tanque ? null : r.insumo_id,

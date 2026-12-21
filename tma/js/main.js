@@ -176,10 +176,21 @@ async function initialize() {
     if (!state.token) throw new ApiError("El servidor no devolvió una sesión autorizada.");
     await loadMenu();
   } catch (error) {
-    showFatalState(
-      error.status === 401 || error.status === 403 ? "Acceso no autorizado" : "No pudimos cargar la comanda",
-      error.message || "Inténtalo nuevamente. Si el problema continúa, informa al administrador."
-    );
+    if (error.status === 401 || error.status === 403) {
+      // Sesión de Telegram no vinculada: mostramos el ID para que el admin active la cuenta.
+      const tgId = telegram?.initDataUnsafe?.user?.id;
+      showFatalState(
+        "🔒 Acceso pendiente de activación",
+        "Tu cuenta de Telegram aún no está vinculada al sistema.\n\n" +
+          "Compártele este ID al administrador:\n🆔 " +
+          (tgId != null ? tgId : "(no disponible)")
+      );
+    } else {
+      showFatalState(
+        "No pudimos cargar la comanda",
+        error.message || "Inténtalo nuevamente. Si el problema continúa, informa al administrador."
+      );
+    }
     setServiceStatus("No disponible", true);
   }
 }

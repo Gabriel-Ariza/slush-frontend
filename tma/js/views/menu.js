@@ -90,7 +90,9 @@ export function renderProducts() {
       const matchesQuery = `${product.name} ${product.description}`.toLocaleLowerCase("es").includes(query);
       return matchesCategory && matchesQuery;
     })
-    // Orden estable por categoría: COMPUESTO -> DIRECTO -> ADICIONAL.
+    // Agrupación por categoría (COMPUESTO -> DIRECTO -> ADICIONAL) con sort ESTABLE:
+    // dentro de cada categoría se conserva el orden que envía el backend
+    // (orden_menu manual + más vendidos 30d).
     .sort((a, b) => categoriaPeso(a.category) - categoriaPeso(b.category));
 
   elements.productGrid.replaceChildren();

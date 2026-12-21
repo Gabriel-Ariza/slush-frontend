@@ -227,7 +227,8 @@ function datosInsumoHtml(insumo, esNuevo) {
     "</div>" +
     '<div class="section-label">Visibilidad</div><div class="form-grid">' +
     switchRow("f-visible", "Visible en Merma (TMA)", i.visible_en_merma !== false) +
-    switchRow("f-activo", "Activo", i.activo !== false) +
+    // `InsumoCrearRequest` usa extra="forbid": `activo` SOLO se envía en el PATCH.
+    (esNuevo ? "" : switchRow("f-activo", "Activo", i.activo !== false)) +
     "</div>"
   );
 }
@@ -297,10 +298,14 @@ function wireDatosInsumo(bodyEl, footEl, insumo, esNuevo, repintar) {
       costo_promedio_unidad: String(num(bodyEl.querySelector("#f-costo").value)),
       prioridad_merma: parseInt(bodyEl.querySelector("#f-prioridad").value, 10) || 0,
       visible_en_merma: bodyEl.querySelector("#f-visible").checked,
-      activo: bodyEl.querySelector("#f-activo").checked,
     };
     if (esNuevo) {
+      // Alta: `InsumoCrearRequest` usa extra="forbid" y NO acepta `activo`.
       payload.stock_actual = String(num(bodyEl.querySelector("#f-stock-inicial").value));
+    } else {
+      // Edición: el toggle existe y `activo` viaja en el PATCH.
+      const activoEl = bodyEl.querySelector("#f-activo");
+      if (activoEl) payload.activo = activoEl.checked;
     }
     btnLoading(btn, true);
     try {

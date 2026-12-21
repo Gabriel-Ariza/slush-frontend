@@ -44,6 +44,31 @@ function onSessionExpired(message) {
 }
 
 /**
+ * Convierte el `detail`/`message` de una respuesta de error en un texto legible.
+ * Soporta el `detail` LISTA de Pydantic (422) en lugar de mostrar un genérico.
+ * @param {*} detail `detail`/`message` del cuerpo de error.
+ * @param {string} fallback Texto por defecto si no hay detalle útil.
+ * @returns {string} Mensaje legible para el usuario.
+ */
+export function detalleLegible(detail, fallback) {
+  if (detail == null || detail === "") return fallback;
+  if (Array.isArray(detail)) {
+    const partes = detail.map((e) => {
+      if (typeof e === "string") return e;
+      if (e && typeof e === "object") {
+        const loc = Array.isArray(e.loc) ? e.loc.filter((p) => p !== "body").join(".") : "";
+        const msg = e.msg || e.message || "valor inválido";
+        return loc ? loc + ": " + msg : msg;
+      }
+      return String(e);
+    });
+    return partes.filter(Boolean).join(" · ") || fallback;
+  }
+  if (typeof detail === "object") return detail.msg || detail.message || fallback;
+  return String(detail);
+}
+
+/**
  * Realiza una petición JSON a la API y devuelve el cuerpo parseado.
  * @param {string} path Ruta relativa (p. ej. "/api/v1/admin/insumos").
  * @param {Object} [options] Opciones de la petición.
@@ -76,7 +101,8 @@ export async function apiRequest(path, options = {}) {
   }
 
   if (!res.ok) {
-    const msg = (data && (data.detail || data.message)) || "Error " + res.status;
+    // Pydantic 422 llega como `detail` LISTA: lo aplanamos a un texto legible.
+    const msg = detalleLegible(data && (data.detail || data.message), "Error " + res.status);
     if ((res.status === 401 || res.status === 403) && options.auth !== false) {
       onSessionExpired("Tu sesión expiró. Vuelve a iniciar sesión.");
     }
