@@ -12,6 +12,11 @@ import { ApiError } from "../api-client.js";
 import { showToast } from "../ui/toast.js";
 
 /**
+ * Máximo de sabores combinables por producto COMPUESTO (reparto equitativo 50/50 o 33/33/33).
+ */
+export const MAX_FLAVORS = 3;
+
+/**
  * Normaliza el bootstrap del backend al modelo interno del front.
  * @param {Object} data Respuesta de `GET /api/v1/catalog/bootstrap`.
  * @returns {{products: Object[], flavors: Object[], addons: Object[]}} Catálogo normalizado.
@@ -161,12 +166,14 @@ export function renderProducts() {
 }
 
 /**
- * Pinta las opciones de "Sabor del día" (radio + nombre + licor + disponibilidad).
- * @param {string|null} [selectedId=null] Sabor preseleccionado.
+ * Pinta las opciones de "Sabor del día" (checkbox + nombre + licor + disponibilidad).
+ * Permite combinar entre 1 y `MAX_FLAVORS` sabores sobre el mismo producto COMPUESTO.
+ * @param {string[]} [selectedIds=[]] Sabores preseleccionados (restaura la multi-selección).
  * @param {Object|null} [product=null] Producto activo (aporta `disponibilidadPorSabor`).
  * @returns {void}
  */
-export function renderFlavors(selectedId = null, product = null) {
+export function renderFlavors(selectedIds = [], product = null) {
+  const selected = Array.isArray(selectedIds) ? selectedIds.map(String) : [];
   elements.flavorOptions.replaceChildren();
   const available = state.flavors.filter(item => item.available);
   if (!available.length) {
@@ -174,6 +181,7 @@ export function renderFlavors(selectedId = null, product = null) {
     message.className = "field-hint";
     message.textContent = "No hay sabores disponibles registrados para hoy.";
     elements.flavorOptions.append(message);
+    updateFlavorStatus();
     return;
   }
   available.forEach(flavor => {
@@ -181,17 +189,17 @@ export function renderFlavors(selectedId = null, product = null) {
     label.className = "flavor-option";
 
     const input = document.createElement("input");
-    input.type = "radio";
+    input.type = "checkbox";
     input.name = "selected-flavor";
     input.value = flavor.id;
-    input.checked = selectedId === flavor.id;
+    input.checked = selected.includes(flavor.id);
     input.className = "flavor-input";
-    input.addEventListener("change", updateModalPrice);
+    input.addEventListener("change", () => handleFlavorToggle(input));
 
-    // Columna izquierda: círculo radio limpio (anillo verde + punto sólido al seleccionar).
-    const radio = document.createElement("span");
-    radio.className = "flavor-radio";
-    radio.setAttribute("aria-hidden", "true");
+    // Columna izquierda: check cuadrado redondeado (borde y fondo verde bosque al marcar).
+    const check = document.createElement("span");
+    check.className = "flavor-check";
+    check.setAttribute("aria-hidden", "true");
 
     // Columna central: título (Title Case) + detalle del licor.
     const copy = document.createElement("span");
@@ -208,7 +216,7 @@ export function renderFlavors(selectedId = null, product = null) {
     const cantidadRaw = product?.disponibilidadPorSabor?.[flavor.id];
     const cantidad = Number.isFinite(cantidadRaw) ? Math.max(0, Math.floor(cantidadRaw)) : null;
 
-    label.append(input, radio, copy);
+    label.append(input, check, copy);
     if (cantidad !== null) {
       const avail = document.createElement("span");
       avail.className = "flavor-avail";
@@ -223,6 +231,53 @@ export function renderFlavors(selectedId = null, product = null) {
 
     elements.flavorOptions.append(label);
   });
+  updateFlavorStatus();
+}
+
+/**
+ * Alterna un sabor respetando el tope `MAX_FLAVORS` (impide marcar un 4º y avisa).
+ * @param {HTMLInputElement} input Checkbox que disparó el cambio.
+ * @returns {void}
+ */
+function handleFlavorToggle(input) {
+  const marcados = getSelectedFlavorIds();
+  if (marcados.length > MAX_FLAVORS) {
+    input.checked = false;
+    showToast("Puedes combinar máximo 3 sabores.", "error");
+  }
+  updateFlavorStatus();
+  updateModalPrice();
+}
+
+/**
+ * Actualiza el encabezado de `#flavor-section` (píldora de estado + hint) según la selección.
+ * @returns {void}
+ */
+function updateFlavorStatus() {
+  const count = getSelectedFlavorIds().length;
+  const status = $(".flavor-status", elements.dialog);
+  const hint = $("#flavor-hint", elements.dialog);
+  if (status) {
+    const etiqueta = count === 0
+      ? "Obligatorio"
+      : count === 1
+        ? "1 sabor"
+        : count === 2
+          ? "Combinado · 2 sabores (50/50)"
+          : "Combinado · 3 sabores (33/33/33)";
+    status.textContent = etiqueta;
+    status.classList.toggle("is-required", count === 0);
+    status.classList.toggle("is-ready", count > 0);
+  }
+  if (hint) {
+    const textos = {
+      0: "Elige 1 sabor o combina hasta 3.",
+      1: "Puedes combinar hasta 3 sabores.",
+      2: "Combinación 50/50 de 2 sabores.",
+      3: "Combinación 33/33/33 de 3 sabores."
+    };
+    hint.textContent = textos[count] ?? textos[0];
+  }
 }
 
 /**
@@ -284,7 +339,7 @@ export function openProductDialog(product, line = null) {
     item => item.available && item.id !== product.id
   );
   elements.addonsSection.hidden = !esProductoCompuesto(product) || otrosAdicionales.length === 0;
-  renderFlavors(line?.flavorId ?? null, product);
+  renderFlavors(line?.flavorIds ?? (line?.flavorId ? [line.flavorId] : []), product);
   renderAddons(line?.addonIds ?? []);
   // Etiqueta del botón del pie (el precio se concatena en updateModalPrice).
   elements.saveProduct.dataset.label = line ? "Guardar cambios" : "Agregar a comanda";
@@ -294,11 +349,11 @@ export function openProductDialog(product, line = null) {
 }
 
 /**
- * Id del sabor marcado en el modal (o `null`).
- * @returns {string|null} Id del sabor seleccionado.
+ * Ids de los sabores marcados en el modal (0 a `MAX_FLAVORS`).
+ * @returns {string[]} Ids de sabores seleccionados.
  */
-function getSelectedFlavorId() {
-  return $('input[name="selected-flavor"]:checked', elements.flavorOptions)?.value ?? null;
+function getSelectedFlavorIds() {
+  return $$('input[name="selected-flavor"]:checked', elements.flavorOptions).map(input => input.value);
 }
 
 /**
@@ -387,13 +442,20 @@ export function updateModalPrice() {
 export function saveProductToCart() {
   const product = state.activeProduct;
   if (!product) return;
-  const flavorId = product.requiresFlavor ? getSelectedFlavorId() : null;
-  if (product.requiresFlavor && !flavorId) {
-    showToast("Selecciona un sabor disponible para continuar.", "error");
+  const flavorIds = product.requiresFlavor ? getSelectedFlavorIds() : [];
+  if (product.requiresFlavor && flavorIds.length === 0) {
+    showToast("Selecciona al menos un sabor disponible para continuar.", "error");
     return;
   }
-  if (product.requiresFlavor && !state.flavors.some(item => item.id === flavorId && item.available)) {
-    showToast("El sabor seleccionado ya no está disponible. Actualiza el menú.", "error");
+  if (flavorIds.length > MAX_FLAVORS) {
+    showToast("Puedes combinar máximo 3 sabores.", "error");
+    return;
+  }
+  const sabores = flavorIds
+    .map(id => state.flavors.find(item => item.id === id))
+    .filter(Boolean);
+  if (product.requiresFlavor && (sabores.length !== flavorIds.length || sabores.some(item => !item.available))) {
+    showToast("Algún sabor seleccionado ya no está disponible. Actualiza el menú.", "error");
     return;
   }
 
@@ -404,8 +466,9 @@ export function saveProductToCart() {
     productName: product.name,
     unitPrice: product.price,
     quantity: state.modalQuantity,
-    flavorId,
-    flavorName: state.flavors.find(item => item.id === flavorId)?.name ?? null,
+    flavorIds,
+    // Nombre combinado (\"Sabor A + Sabor B\") para la vista de Comanda.
+    flavorName: sabores.length ? sabores.map(item => item.name).join(" + ") : null,
     addonIds,
     addons: addonIds.map(id => state.addons.find(item => item.id === id)).filter(Boolean),
     note: elements.itemNote.value.trim()

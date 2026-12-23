@@ -9,7 +9,7 @@ import {
 import { elements } from "../dom.js";
 import { ApiError, api } from "../api-client.js";
 import { showToast } from "../ui/toast.js";
-import { esProductoDirecto, esProductoCompuesto } from "./menu.js";
+import { esProductoDirecto, esProductoCompuesto, MAX_FLAVORS } from "./menu.js";
 
 /**
  * Total de una línea (precio unitario + adicionales × cantidad).
@@ -369,10 +369,16 @@ export function validateOrder() {
   for (const line of state.cart) {
     const product = state.products.find(item => item.id === line.productId);
     if (!product || !product.available) return `El producto ${line.productName} ya no está disponible. Actualiza el menú.`;
-    // COMPUESTO: debe llevar un sabor activo seleccionado.
+    // COMPUESTO: debe llevar entre 1 y MAX_FLAVORS sabores vigentes/disponibles.
     const requiereSabor = esProductoCompuesto(product) || product.requiresFlavor;
-    if (requiereSabor && (!line.flavorId || !state.flavors.some(item => item.id === line.flavorId && item.available))) {
-      return `Selecciona un sabor vigente para ${line.productName}.`;
+    if (requiereSabor) {
+      const flavorIds = Array.isArray(line.flavorIds) ? line.flavorIds : [];
+      if (flavorIds.length < 1 || flavorIds.length > MAX_FLAVORS) {
+        return `Elige entre 1 y ${MAX_FLAVORS} sabores para ${line.productName}.`;
+      }
+      if (flavorIds.some(id => !state.flavors.some(item => item.id === id && item.available))) {
+        return `Selecciona un sabor vigente para ${line.productName}.`;
+      }
     }
     if (line.addonIds.some(id => !state.addons.some(item => item.id === id && item.available))) {
       return `Un adicional de ${line.productName} ya no está disponible.`;
@@ -414,13 +420,18 @@ export function validateOrder() {
 export function buildOrderPayload() {
   const esDomicilio = elements.deliveryToggle.checked;
   return {
-    detalles: state.cart.map(line => ({
-      producto_id: Number(line.productId),
-      cantidad: line.quantity,
-      carga_tanque_dia_id: line.flavorId != null ? Number(line.flavorId) : null,
-      notas: line.note || null,
-      personalizaciones: line.addonIds.map(id => ({ personalizacion_id: Number(id) }))
-    })),
+    detalles: state.cart.map(line => {
+      const flavorIds = Array.isArray(line.flavorIds) ? line.flavorIds : [];
+      return {
+        producto_id: Number(line.productId),
+        cantidad: line.quantity,
+        // Compat: primer sabor (contrato single) + arreglo completo para combinaciones.
+        carga_tanque_dia_id: flavorIds.length ? Number(flavorIds[0]) : null,
+        cargas_tanque_dia_ids: flavorIds.length ? flavorIds.map(Number) : null,
+        notas: line.note || null,
+        personalizaciones: line.addonIds.map(id => ({ personalizacion_id: Number(id) }))
+      };
+    }),
     // Método(s) de pago confirmados por el total final (incluye domicilio).
     pagos: pagosActuales(),
     es_domicilio: esDomicilio,
