@@ -112,7 +112,7 @@ export const SUBCATEGORIA_LABELS = Object.freeze({
 export const MERMA_MOTIVO_OTRO = "Otro";
 
 /** Fase 3.3 — roles con acceso a las vistas Tanques y Merma. */
-export const ROLES_TANQUES = Object.freeze(["ADMIN", "SUPER_ADMIN"]);
+export const ROLES_TANQUES = Object.freeze(["ADMIN", "SUPER_ADMIN", "ENCARGADO"]);
 
 // --------------------------------------------------------------------- //
 // Hooks de orquestación (mismo patrón que el Panel Admin): las vistas y los
